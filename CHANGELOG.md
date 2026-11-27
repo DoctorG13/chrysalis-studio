@@ -4209,3 +4209,11 @@ All notable changes to Chrysalis are recorded here.
 
 **Testing:** Passed. Verified the 96-record migration against a disposable database, confirmed all four original customer accounts remained intact, tested rejection without confirmation, and verified the pre-import backup. Production deployment and import remain pending.
 
+
+### Jobs — Form Placement and Edit Focus
+
+- Moved the Create a job form to the top of the Jobs page, above the existing job list.
+- Improved job editing so the updated job remains selected and receives focus after saving.
+
+**Testing:** Passed. Confirmed the Create a job form appears above the job list and successfully tested editing and saving an existing job.
+

@@ -3979,6 +3979,7 @@ function JobsPanel({ jobs, people, onAddJob, onUpdateJob, onDeleteJob, initialJo
 
   function startEdit(job) {
     setError("");
+    setSelectedJobId(String(job.id));
     setEditingJob(job);
     setShowForm(true);
   }
@@ -4024,6 +4025,7 @@ function JobsPanel({ jobs, people, onAddJob, onUpdateJob, onDeleteJob, initialJo
       if (!editingJob) {
         onNotify?.("success", "Job created successfully.");
       } else {
+        setSelectedJobId(String(savedJob?.id || editingJob.id));
         onNotify?.("success", "Job updated successfully.");
       }
 
@@ -4087,7 +4089,7 @@ function JobsPanel({ jobs, people, onAddJob, onUpdateJob, onDeleteJob, initialJo
     });
 
     return () => window.cancelAnimationFrame(frame);
-  }, [focusedJobId]);
+  }, [focusedJobId, showForm, jobs]);
 
   function getJobNextAction(job) {
     if (job.status === "Complete" || job.productionReadiness === "Complete") {
@@ -4162,6 +4164,58 @@ function JobsPanel({ jobs, people, onAddJob, onUpdateJob, onDeleteJob, initialJo
       >
         + Create a job
       </button>
+    )}
+
+    {showForm && !editingJob && (
+      <form ref={jobFormRef} key={editingJob?.id || "new-job"} onSubmit={handleSubmit} style={{ ...personForm, scrollMarginTop: 24 }}>
+        <strong style={{ fontSize: 18 }}>{editingJob ? "Edit job" : "Create a job"}</strong>
+        <Field
+          name="title"
+          label="Job name"
+          type="text"
+          placeholder="e.g. Wedding dress alteration"
+          defaultValue={editingJob?.title || ""}
+        />
+        <label style={fieldStyle}>Client
+          <select required name="personId" defaultValue={editingJob?.personId || initialPersonId || ""} style={inputStyle}>
+            <option value="" disabled>Select a person</option>
+            {people.map((person) => (
+              <option key={person.id} value={person.id}>{person.name}</option>
+            ))}
+          </select>
+        </label>
+        <label style={fieldStyle}>Due date
+          <input name="dueDate" type="date" defaultValue={editingJob?.dueDate || ""} style={inputStyle} />
+        </label>
+        <label style={fieldStyle}>Description
+          <textarea name="description" rows={4} placeholder="Describe the work, garment or outcome." defaultValue={editingJob?.description || ""} style={{ ...inputStyle, padding: "12px 15px", minHeight: 110, resize: "vertical" }} />
+        </label>
+        <label style={fieldStyle}>Price (AUD)
+          <input name="price" type="number" min="0" step="0.01" defaultValue={editingJob?.price || ""} placeholder="0.00" style={inputStyle} />
+        </label>
+        <label style={fieldStyle}>Status
+          <select name="status" defaultValue={editingJob?.status || "New"} style={inputStyle}>
+            <option>New</option>
+            <option>In progress</option>
+            <option>Waiting</option>
+            <option>Complete</option>
+          </select>
+        </label>
+        <CustomFieldsEditor
+          entityType="job"
+          entityId={editingJob?.id || ""}
+          onChange={setCustomFieldValues}
+        />
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 20 }}>
+          <button type="submit" disabled={people.length === 0 || saving} style={{ ...primaryButton, width: "auto", marginTop: 0, opacity: people.length === 0 || saving ? 0.5 : 1 }}>
+            {saving ? "Saving…" : editingJob ? "Save changes" : "Save job"}
+          </button>
+          <button type="button" onClick={cancelForm} disabled={saving} style={{ ...secondaryButton, width: "auto", marginTop: 0 }}>
+            Cancel
+          </button>
+        </div>
+        {people.length === 0 && <p style={{ ...smallText, marginBottom: 0 }}>Add a person first, then you can create a job.</p>}
+      </form>
     )}
 
     {jobs.length > 0 ? (
@@ -4377,57 +4431,6 @@ function JobsPanel({ jobs, people, onAddJob, onUpdateJob, onDeleteJob, initialJo
 
     {error && <div role="alert" style={{ ...messageStyle, marginTop: 18 }}>{error}</div>}
 
-    {showForm && !editingJob && (
-      <form ref={jobFormRef} key={editingJob?.id || "new-job"} onSubmit={handleSubmit} style={{ ...personForm, scrollMarginTop: 24 }}>
-        <strong style={{ fontSize: 18 }}>{editingJob ? "Edit job" : "Create a job"}</strong>
-        <Field
-          name="title"
-          label="Job name"
-          type="text"
-          placeholder="e.g. Wedding dress alteration"
-          defaultValue={editingJob?.title || ""}
-        />
-        <label style={fieldStyle}>Client
-          <select required name="personId" defaultValue={editingJob?.personId || initialPersonId || ""} style={inputStyle}>
-            <option value="" disabled>Select a person</option>
-            {people.map((person) => (
-              <option key={person.id} value={person.id}>{person.name}</option>
-            ))}
-          </select>
-        </label>
-        <label style={fieldStyle}>Due date
-          <input name="dueDate" type="date" defaultValue={editingJob?.dueDate || ""} style={inputStyle} />
-        </label>
-        <label style={fieldStyle}>Description
-          <textarea name="description" rows={4} placeholder="Describe the work, garment or outcome." defaultValue={editingJob?.description || ""} style={{ ...inputStyle, padding: "12px 15px", minHeight: 110, resize: "vertical" }} />
-        </label>
-        <label style={fieldStyle}>Price (AUD)
-          <input name="price" type="number" min="0" step="0.01" defaultValue={editingJob?.price || ""} placeholder="0.00" style={inputStyle} />
-        </label>
-        <label style={fieldStyle}>Status
-          <select name="status" defaultValue={editingJob?.status || "New"} style={inputStyle}>
-            <option>New</option>
-            <option>In progress</option>
-            <option>Waiting</option>
-            <option>Complete</option>
-          </select>
-        </label>
-        <CustomFieldsEditor
-          entityType="job"
-          entityId={editingJob?.id || ""}
-          onChange={setCustomFieldValues}
-        />
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 20 }}>
-          <button type="submit" disabled={people.length === 0 || saving} style={{ ...primaryButton, width: "auto", marginTop: 0, opacity: people.length === 0 || saving ? 0.5 : 1 }}>
-            {saving ? "Saving…" : editingJob ? "Save changes" : "Save job"}
-          </button>
-          <button type="button" onClick={cancelForm} disabled={saving} style={{ ...secondaryButton, width: "auto", marginTop: 0 }}>
-            Cancel
-          </button>
-        </div>
-        {people.length === 0 && <p style={{ ...smallText, marginBottom: 0 }}>Add a person first, then you can create a job.</p>}
-      </form>
-    )}
     {pendingDelete && (
       <BizziBuddiConfirmDialog
         title="Delete this job?"
