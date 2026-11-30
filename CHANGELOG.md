@@ -1,4 +1,18 @@
-﻿# Unreleased — document edit/save consistency repair
+﻿# Unreleased — Job Photos
+
+### Added
+- Added a Photos tab to each individual BizziBuddi job workspace, alongside Overview and Time & Labour.
+- Added support for multiple private job photos, grouped by Before, During and After stages.
+- Added thumbnail previews and full-size photo viewing.
+- Added editable photo captions and stage categories, with confirmation before deletion.
+- Added authenticated photo upload, viewing, editing and deletion endpoints. Image files are stored under the configured `CHRYSALIS_DATA_DIR` rather than in the database.
+- Added database migration 37 for account- and job-scoped photo metadata. Existing migrations remain unchanged.
+- Added PNG, JPEG and WebP validation and a 10 MB per-photo upload limit.
+- Removing a job also removes its associated photo files after the database deletion succeeds.
+
+**Testing:** Implementation committed to the `feature/job-photos` branch. Isolated migration, backend/API tests, production build and browser acceptance testing remain pending.
+
+# Unreleased — document edit/save consistency repair
 
 - Invoice edit forms now retain the existing job association and notes when saving line-item changes, and merge the original invoice record into the update payload to avoid unintentionally dropping fields not exposed in the editor.
 - Saving an existing quote now captures the current business identity and payment details for its next printed version, instead of preserving stale snapshots indefinitely. Quote pricing, terms and line items remain driven by the submitted quote.
