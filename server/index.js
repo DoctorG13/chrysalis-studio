@@ -921,6 +921,27 @@ const MIGRATIONS = [
     `,
   },
   {
+    version: 36,
+    name: "bizzibuddi-document-business-profile-history",
+    sql: `
+      CREATE TABLE IF NOT EXISTS bizzibuddi_document_profile_history (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        document_type TEXT NOT NULL CHECK (document_type IN ('invoice', 'quote')),
+        document_id TEXT NOT NULL,
+        document_number TEXT NOT NULL DEFAULT '',
+        document_status TEXT NOT NULL DEFAULT '',
+        previous_business_details_json TEXT NOT NULL DEFAULT '{}',
+        previous_payment_details_json TEXT NOT NULL DEFAULT '{}',
+        captured_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_bizzibuddi_document_profile_history_user_document
+        ON bizzibuddi_document_profile_history(user_id, document_type, document_id, captured_at);
+    `,
+  },
+
+  {
     version: 37,
     name: "bizzibuddi-job-photos",
     sql: `
@@ -941,28 +962,7 @@ const MIGRATIONS = [
       CREATE INDEX IF NOT EXISTS idx_bizzibuddi_job_photos_user_job
         ON bizzibuddi_job_photos(user_id, job_id, category, created_at);
     `,
-  },
-  {
-    version: 36,
-    name: "bizzibuddi-document-business-profile-history",
-    sql: `
-      CREATE TABLE IF NOT EXISTS bizzibuddi_document_profile_history (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL,
-        document_type TEXT NOT NULL CHECK (document_type IN ('invoice', 'quote')),
-        document_id TEXT NOT NULL,
-        document_number TEXT NOT NULL DEFAULT '',
-        document_status TEXT NOT NULL DEFAULT '',
-        previous_business_details_json TEXT NOT NULL DEFAULT '{}',
-        previous_payment_details_json TEXT NOT NULL DEFAULT '{}',
-        captured_at TEXT NOT NULL,
-        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-      );
-      CREATE INDEX IF NOT EXISTS idx_bizzibuddi_document_profile_history_user_document
-        ON bizzibuddi_document_profile_history(user_id, document_type, document_id, captured_at);
-    `,
-  },
-];
+  },];
 
 function assertSupportedNode() {
   const major = Number(process.versions.node.split(".")[0]);
