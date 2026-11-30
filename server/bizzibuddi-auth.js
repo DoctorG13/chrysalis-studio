@@ -7126,7 +7126,7 @@ export async function handleBizziBuddiAuthRequest(request, response) {
   } catch (error) {
     console.error("BizziBuddi authentication request failed:", error);
 
-    const status = /already exists|Username|email address|full name|Password|Business name|Invoice amount|Expense|Job price|invoice|payment|Payment|refund|Refund|Template|template task|production template|START FRESH|confirmation|business data|logo must be|job photo|job photos|photo category|photo captions|PNG, JPEG|10 MB/.test(
+    const status = /already exists|Username|email address|full name|Password|Business name|Invoice amount|Expense|Job price|invoice|payment|Payment|refund|Refund|Template|template task|production template|START FRESH|confirmation|business data|logo must be|job photo|job photos|photo category|photo captions|PNG, JPEG|10 MB|image to upload/.test(
       error instanceof Error ? error.message : ""
     )
       ? 400
