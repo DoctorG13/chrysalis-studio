@@ -6336,8 +6336,14 @@ function JobPhotosPanel({ job }) {
     </div>
     <p style={{ ...smallText, marginTop: 8 }}>PNG, JPEG or WebP · Maximum 10 MB per photo. Photos are stored privately with this job.</p>
     {error && <p role="alert" style={{ ...smallText, color: "#FCA5A5" }}>{error}</p>}
-    {photos.length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(190px,1fr))", gap: 12, marginTop: 14 }}>
-      {photos.map((photo) => {
+    {photos.length ? <div style={{ display: "grid", gap: 18, marginTop: 14 }}>
+      {["Before", "During", "After"].map((stage) => {
+        const stagePhotos = photos.filter((photo) => photo.category === stage);
+        if (!stagePhotos.length) return null;
+        return <section key={stage}>
+          <h4 style={{ margin: "0 0 9px", fontSize: 13, color: CYAN }}>{stage} <span style={smallText}>· {stagePhotos.length}</span></h4>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(190px,1fr))", gap: 12 }}>
+      {stagePhotos.map((photo) => {
         const values = edits[photo.id] || { category: photo.category, caption: photo.caption || "" };
         const changed = Boolean(edits[photo.id]);
         return <article key={photo.id} style={{ border: "1px solid " + BORDER, borderRadius: 10, overflow: "hidden", background: "rgba(255,255,255,.025)" }}>
@@ -6354,6 +6360,9 @@ function JobPhotosPanel({ job }) {
             <span style={smallText}>{new Date(photo.createdAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}</span>
           </div>
         </article>;
+      })}
+          </div>
+        </section>;
       })}
     </div> : <div style={{ marginTop: 14, padding: 22, border: "1px dashed " + BORDER, borderRadius: 10, textAlign: "center" }}><strong style={{ display: "block", fontSize: 13 }}>No photos added yet</strong><span style={smallText}>Upload the first photo to start this job's visual record.</span></div>}
     {preview && <div role="dialog" aria-modal="true" aria-label="Full-size job photo" onClick={() => setPreview(null)} style={{ position: "fixed", inset: 0, zIndex: 10000, background: "rgba(0,0,0,.88)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
