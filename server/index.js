@@ -921,6 +921,28 @@ const MIGRATIONS = [
     `,
   },
   {
+    version: 37,
+    name: "bizzibuddi-job-photos",
+    sql: `
+      CREATE TABLE IF NOT EXISTS bizzibuddi_job_photos (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        job_id TEXT NOT NULL,
+        category TEXT NOT NULL CHECK (category IN ('Before', 'During', 'After')),
+        caption TEXT NOT NULL DEFAULT '',
+        storage_name TEXT NOT NULL UNIQUE,
+        content_type TEXT NOT NULL,
+        file_size INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY (job_id) REFERENCES bizzibuddi_jobs(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_bizzibuddi_job_photos_user_job
+        ON bizzibuddi_job_photos(user_id, job_id, category, created_at);
+    `,
+  },
+  {
     version: 36,
     name: "bizzibuddi-document-business-profile-history",
     sql: `
