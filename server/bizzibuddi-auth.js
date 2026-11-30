@@ -1112,6 +1112,9 @@ function deleteJob(userId, jobId) {
            )`
       )
       .get(userId, jobId);
+    const jobPhotoFiles = database.prepare(
+      "SELECT storage_name FROM bizzibuddi_job_photos WHERE user_id = ? AND job_id = ?"
+    ).all(userId, jobId);
 
     if (Number(paymentActivityCount?.count || 0) > 0) {
       throw new Error(
@@ -1127,6 +1130,9 @@ function deleteJob(userId, jobId) {
       .run(jobId, userId);
 
     database.exec("COMMIT");
+    for (const photo of jobPhotoFiles) {
+      try { unlinkSync(jobPhotoFilePath(userId, jobId, photo.storage_name)); } catch {}
+    }
     return Boolean(result.changes);
   } catch (error) {
     database.exec("ROLLBACK");
@@ -5093,7 +5099,7 @@ function jobPhotoDirectory(userId, jobId) {
 
 function jobPhotoFilePath(userId, jobId, storageName) {
   const name = String(storageName || "");
-  if (!/^[a-f0-9-]+\\.(png|jpg|webp)$/i.test(name)) throw new Error("Invalid job photo file.");
+  if (!/^[a-f0-9-]+\.(png|jpg|webp)$/i.test(name)) throw new Error("Invalid job photo file.");
   return join(jobPhotoDirectory(userId, jobId), name);
 }
 
@@ -6512,7 +6518,7 @@ export async function handleBizziBuddiAuthRequest(request, response) {
     }
 
 
-    const jobPhotoRoute = url.pathname.match(/^\\/api\\/bizzibuddi\\/auth\\/jobs\\/([^/]+)\\/photos(?:\\/([^/]+)(?:\\/(image))?)?$/);
+    const jobPhotoRoute = url.pathname.match(/^\/api\/bizzibuddi\/auth\/jobs\/([^/]+)\/photos(?:\/([^/]+)(?:\/(image))?)?$/);
     if (jobPhotoRoute && ["GET", "POST", "PUT", "DELETE"].includes(request.method)) {
       const jobId = decodeURIComponent(jobPhotoRoute[1] || "").trim();
       const photoId = decodeURIComponent(jobPhotoRoute[2] || "").trim();
