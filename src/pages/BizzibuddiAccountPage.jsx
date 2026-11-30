@@ -6257,6 +6257,112 @@ function QuickJobTimeActions({ job, account, timeEntries, allTimeEntries, onStar
   </div>;
 }
 
+function JobPhotosPanel({ job }) {
+  const [photos, setPhotos] = useState([]);
+  const [category, setCategory] = useState("During");
+  const [caption, setCaption] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [preview, setPreview] = useState(null);
+  const [edits, setEdits] = useState({});
+  const endpoint = `/api/bizzibuddi/auth/jobs/${encodeURIComponent(job.id)}/photos`;
+
+  useEffect(() => {
+    let active = true;
+    bizzibuddiAuthRequest(endpoint).then((payload) => {
+      if (active) setPhotos(payload.photos || []);
+    }).catch((err) => {
+      if (active) setError(err.message || "Could not load job photos.");
+    });
+    return () => { active = false; };
+  }, [job.id]);
+
+  async function uploadPhotos(event) {
+    const files = Array.from(event.target.files || []);
+    event.target.value = "";
+    if (!files.length) return;
+    setBusy(true); setError("");
+    try {
+      for (const file of files) {
+        if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) throw new Error("Choose PNG, JPEG or WebP images only.");
+        if (file.size > 10 * 1024 * 1024) throw new Error("Each photo must be 10 MB or smaller.");
+        const query = new URLSearchParams({ category, caption });
+        const response = await fetch(`${endpoint}?${query.toString()}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": file.type }, body: file });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload?.error || "Could not upload a job photo.");
+        setPhotos(payload.photos || []);
+      }
+      setCaption("");
+    } catch (err) { setError(err.message || "Could not upload the selected photos."); }
+    finally { setBusy(false); }
+  }
+
+  function editValue(photo, key, value) {
+    setEdits((current) => ({ ...current, [photo.id]: { ...(current[photo.id] || { category: photo.category, caption: photo.caption || "" }), [key]: value } }));
+  }
+
+  async function savePhoto(photo) {
+    const values = edits[photo.id] || { category: photo.category, caption: photo.caption || "" };
+    setBusy(true); setError("");
+    try {
+      const payload = await bizzibuddiAuthRequest(`${endpoint}/${encodeURIComponent(photo.id)}`, { method: "PUT", body: JSON.stringify(values) });
+      setPhotos(payload.photos || []);
+      setEdits((current) => { const next = { ...current }; delete next[photo.id]; return next; });
+    } catch (err) { setError(err.message || "Could not save the photo details."); }
+    finally { setBusy(false); }
+  }
+
+  async function deletePhoto(photo) {
+    if (!window.confirm("Delete this job photo? This cannot be undone.")) return;
+    setBusy(true); setError("");
+    try {
+      const payload = await bizzibuddiAuthRequest(`${endpoint}/${encodeURIComponent(photo.id)}`, { method: "DELETE" });
+      setPhotos(payload.photos || []);
+      if (preview?.id === photo.id) setPreview(null);
+    } catch (err) { setError(err.message || "Could not delete the photo."); }
+    finally { setBusy(false); }
+  }
+
+  const inputStyleLocal = { ...inputStyle, minWidth: 0 };
+  return <div>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+      <div><small style={{ ...smallText, letterSpacing: ".08em" }}>JOB PHOTOS</small><h3 style={{ margin: "5px 0", fontSize: 18 }}>Photos & progress</h3><span style={smallText}>Keep visual records of this job in one private place.</span></div>
+      <span style={jobMetaBadge}>{photos.length} {photos.length === 1 ? "photo" : "photos"}</span>
+    </div>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 9, marginTop: 14, padding: 12, border: "1px solid " + BORDER, borderRadius: 10, background: "rgba(255,255,255,.035)" }}>
+      <label style={fieldStyle}>Photo stage<select value={category} onChange={(event) => setCategory(event.target.value)} style={inputStyleLocal}><option>Before</option><option>During</option><option>After</option></select></label>
+      <label style={fieldStyle}>Caption (optional)<input value={caption} onChange={(event) => setCaption(event.target.value)} maxLength={500} placeholder="e.g. Initial fabric fitting" style={inputStyleLocal} /></label>
+      <label style={{ ...fieldStyle, justifyContent: "end" }}>Add photos<input type="file" accept="image/png,image/jpeg,image/webp" multiple disabled={busy} onChange={uploadPhotos} style={{ ...inputStyleLocal, padding: 8 }} /></label>
+    </div>
+    <p style={{ ...smallText, marginTop: 8 }}>PNG, JPEG or WebP · Maximum 10 MB per photo. Photos are stored privately with this job.</p>
+    {error && <p role="alert" style={{ ...smallText, color: "#FCA5A5" }}>{error}</p>}
+    {photos.length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(190px,1fr))", gap: 12, marginTop: 14 }}>
+      {photos.map((photo) => {
+        const values = edits[photo.id] || { category: photo.category, caption: photo.caption || "" };
+        const changed = Boolean(edits[photo.id]);
+        return <article key={photo.id} style={{ border: "1px solid " + BORDER, borderRadius: 10, overflow: "hidden", background: "rgba(255,255,255,.025)" }}>
+          <button type="button" onClick={() => setPreview(photo)} aria-label={"View full-size photo " + (photo.caption || photo.category)} style={{ display: "block", width: "100%", padding: 0, border: 0, background: "transparent", cursor: "zoom-in" }}>
+            <img src={photo.imageUrl} alt={photo.caption || photo.category + " job photo"} loading="lazy" style={{ display: "block", width: "100%", height: 150, objectFit: "cover" }} />
+          </button>
+          <div style={{ padding: 10, display: "grid", gap: 8 }}>
+            <label style={fieldStyle}>Stage<select value={values.category} onChange={(event) => editValue(photo, "category", event.target.value)} style={inputStyleLocal}><option>Before</option><option>During</option><option>After</option></select></label>
+            <label style={fieldStyle}>Caption<input value={values.caption} maxLength={500} onChange={(event) => editValue(photo, "caption", event.target.value)} style={inputStyleLocal} /></label>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button type="button" disabled={busy || !changed} onClick={() => savePhoto(photo)} style={{ ...smallActionButton, opacity: busy || !changed ? .5 : 1 }}>Save</button>
+              <button type="button" disabled={busy} onClick={() => deletePhoto(photo)} style={smallDangerButton}>Delete</button>
+            </div>
+            <span style={smallText}>{new Date(photo.createdAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}</span>
+          </div>
+        </article>;
+      })}
+    </div> : <div style={{ marginTop: 14, padding: 22, border: "1px dashed " + BORDER, borderRadius: 10, textAlign: "center" }}><strong style={{ display: "block", fontSize: 13 }}>No photos added yet</strong><span style={smallText}>Upload the first photo to start this job's visual record.</span></div>}
+    {preview && <div role="dialog" aria-modal="true" aria-label="Full-size job photo" onClick={() => setPreview(null)} style={{ position: "fixed", inset: 0, zIndex: 10000, background: "rgba(0,0,0,.88)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+      <button type="button" onClick={() => setPreview(null)} style={{ position: "absolute", top: 18, right: 18, ...smallActionButton }}>Close ✕</button>
+      <img src={preview.imageUrl} alt={preview.caption || preview.category + " job photo"} onClick={(event) => event.stopPropagation()} style={{ maxWidth: "min(100%,1200px)", maxHeight: "85vh", objectFit: "contain", borderRadius: 8 }} />
+    </div>}
+  </div>;
+}
+
 function IndividualJobWorkspace({ job, account, timeEntries, allTimeEntries, onStartTimer, onStopTimer, onCreateTimeEntry, onUpdateTimeEntry, onDeleteTimeEntry, onEditJob, onOpenProduction }) {
   const [tab, setTab] = useState("overview");
   const [now, setNow] = useState(Date.now());
@@ -6324,7 +6430,7 @@ function IndividualJobWorkspace({ job, account, timeEntries, allTimeEntries, onS
 
   return <section style={{ border: "1px solid " + BORDER, borderRadius: 13, background: "rgba(3,17,30,.55)", overflow: "hidden" }}>
     <nav aria-label="Job workspace" style={{ display: "flex", gap: 4, overflowX: "auto", padding: 8, borderBottom: "1px solid " + BORDER }}>
-      {[ ["overview", "Overview"], ["time", "Time & Labour"] ].map(([key, label]) => <button key={key} type="button" onClick={() => setTab(key)} aria-current={tab === key ? "page" : undefined} style={{ ...smallActionButton, width: "auto", whiteSpace: "nowrap", borderColor: tab === key ? CYAN : BORDER, color: tab === key ? CYAN : MUTED, background: tab === key ? "rgba(0,180,219,.10)" : "transparent" }}>{label}</button>)}
+      {[ ["overview", "Overview"], ["photos", "Photos"], ["time", "Time & Labour"] ].map(([key, label]) => <button key={key} type="button" onClick={() => setTab(key)} aria-current={tab === key ? "page" : undefined} style={{ ...smallActionButton, width: "auto", whiteSpace: "nowrap", borderColor: tab === key ? CYAN : BORDER, color: tab === key ? CYAN : MUTED, background: tab === key ? "rgba(0,180,219,.10)" : "transparent" }}>{label}</button>)}
     </nav>
     <div style={{ padding: 15 }}>
       {tab === "overview" ? <>
@@ -6340,7 +6446,7 @@ function IndividualJobWorkspace({ job, account, timeEntries, allTimeEntries, onS
         </div>
         <p style={{ ...smallText, marginTop: 12 }}>The final job charge is independent of the calculated labour value. Editing the job charge will not change recorded time or labour costing.</p>
         <button type="button" onClick={() => setTab("time")} style={{ ...primaryButton, maxWidth: 220, marginTop: 10 }}>Open Time & Labour →</button>
-      </> : <>
+      </> : tab === "photos" ? <JobPhotosPanel job={job} /> : <>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
           <div><small style={{ ...smallText, letterSpacing: ".08em" }}>TIME & LABOUR</small><h3 style={{ margin: "5px 0", fontSize: 18 }}>Track work on this job</h3><span style={smallText}>Rate applied to new entries: {effectiveRate == null ? "Not set" : money(effectiveRate) + "/hr"}</span></div>
           <button type="button" onClick={onOpenProduction} style={smallActionButton}>Production overview</button>
