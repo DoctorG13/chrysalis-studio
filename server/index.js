@@ -962,7 +962,8 @@ const MIGRATIONS = [
       CREATE INDEX IF NOT EXISTS idx_bizzibuddi_job_photos_user_job
         ON bizzibuddi_job_photos(user_id, job_id, category, created_at);
     `,
-  },];
+  },
+];
 
 function assertSupportedNode() {
   const major = Number(process.versions.node.split(".")[0]);
