@@ -5015,6 +5015,9 @@ async function resetBizziBuddiBusinessData(userId) {
   ];
 
   const deleted = {};
+  const jobPhotoFiles = db.prepare(
+    "SELECT job_id, storage_name FROM bizzibuddi_job_photos WHERE user_id = ?"
+  ).all(userId);
 
   db.exec("BEGIN IMMEDIATE");
 
@@ -5035,6 +5038,10 @@ async function resetBizziBuddiBusinessData(userId) {
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
+  }
+
+  for (const photo of jobPhotoFiles) {
+    try { unlinkSync(jobPhotoFilePath(userId, photo.job_id, photo.storage_name)); } catch {}
   }
 
   return {
