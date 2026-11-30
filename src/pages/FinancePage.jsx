@@ -132,6 +132,7 @@ function normaliseLineItems(items) {
     ? items
     : []
   ).map((item) => ({
+    ...item,
     garmentType: GARMENT_TYPES.some(
       ([value]) => value === item.garmentType
     )
@@ -280,6 +281,9 @@ export default function FinancePage({
   const [quotesLoading, setQuotesLoading] =
     useState(true);
 
+  const [productionTimeEntries, setProductionTimeEntries] = useState([]);
+  const [businessProfile, setBusinessProfile] = useState(null);
+
   const [documentType, setDocumentType] =
     useState("invoice");
 
@@ -395,6 +399,49 @@ export default function FinancePage({
       setPaymentsLoading(false);
     }
   }
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadLabourPricingData() {
+      try {
+        const [timeResponse, profileResponse] = await Promise.all([
+          fetch("/api/bizzibuddi/auth/production/time", {
+            credentials: "same-origin",
+            cache: "no-store",
+          }),
+          fetch("/api/bizzibuddi/auth/business-profile", {
+            credentials: "same-origin",
+            cache: "no-store",
+          }),
+        ]);
+
+        const [timePayload, profilePayload] = await Promise.all([
+          timeResponse.ok ? timeResponse.json() : Promise.resolve(null),
+          profileResponse.ok ? profileResponse.json() : Promise.resolve(null),
+        ]);
+
+        if (!active) return;
+
+        setProductionTimeEntries(
+          Array.isArray(timePayload?.entries) ? timePayload.entries : []
+        );
+        setBusinessProfile(profilePayload?.profile || null);
+      } catch (loadError) {
+        console.warn("Unable to load recorded labour pricing data.", loadError);
+        if (active) {
+          setProductionTimeEntries([]);
+          setBusinessProfile(null);
+        }
+      }
+    }
+
+    loadLabourPricingData();
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     loadInvoices();
@@ -809,6 +856,89 @@ export default function FinancePage({
     } finally {
       setPaymentSaving(false);
     }
+  }
+
+  function addRecordedLabourToQuote() {
+    if (documentType !== "quote" || !form) return;
+
+    const quoteStatus = String(form.status || "Draft").trim().toLowerCase();
+    if (quoteStatus !== "draft") {
+      setError("Recorded labour can only be added to a Draft quote. Existing sent or accepted quotes will not be changed.");
+      return;
+    }
+
+    const selectedJob = jobs.find(
+      (job) => String(job.id) === String(form.jobId || "")
+    );
+
+    if (!selectedJob) {
+      setError("Select the job linked to this quote before adding recorded labour.");
+      return;
+    }
+
+    const existingLines = Array.isArray(form.lineItems) ? form.lineItems : [];
+    const alreadyAdded = existingLines.some((item) => {
+      if (String(item.recordedLabourJobId || "") === String(selectedJob.id)) {
+        return true;
+      }
+
+      // Also recognise older labour lines that pre-date the tracking marker.
+      return !item.recordedLabourJobId &&
+        /^Labour\s*[–-].*recorded hours$/i.test(String(item.description || "").trim());
+    });
+
+    if (alreadyAdded) {
+      setError("Recorded labour has already been added to this quote. Edit the existing labour line instead of adding it again.");
+      return;
+    }
+
+    const jobEntries = productionTimeEntries.filter((entry) =>
+      String(entry.jobId) === String(selectedJob.id) &&
+      Boolean(entry.stoppedAt) &&
+      Number(entry.durationSeconds || 0) > 0
+    );
+
+    const totalSeconds = jobEntries.reduce(
+      (sum, entry) => sum + Number(entry.durationSeconds || 0),
+      0
+    );
+    const hours = totalSeconds / 3600;
+
+    if (hours <= 0) {
+      setError("There are no completed time entries recorded for this job yet.");
+      return;
+    }
+
+    const jobRate = selectedJob.chargeOutHourlyRate;
+    const businessRate = businessProfile?.defaultChargeOutHourlyRate;
+    const effectiveRate = jobRate != null && jobRate !== ""
+      ? Number(jobRate)
+      : businessRate != null && businessRate !== ""
+        ? Number(businessRate)
+        : null;
+
+    if (effectiveRate == null || !Number.isFinite(effectiveRate) || effectiveRate < 0) {
+      setError("Set a customer charge-out hourly rate in Business Settings or on this job before adding labour.");
+      return;
+    }
+
+    const roundedHours = Math.round(hours * 100) / 100;
+    const rate = Math.round(effectiveRate * 100) / 100;
+
+    setForm((current) => ({
+      ...current,
+      lineItems: [
+        ...(Array.isArray(current?.lineItems) ? current.lineItems : []),
+        {
+          garmentType: "Other",
+          description: `Labour – ${roundedHours.toFixed(2)} recorded hours`,
+          quantity: roundedHours,
+          rate,
+          recordedLabourJobId: String(selectedJob.id),
+        },
+      ],
+    }));
+    setError("");
   }
 
   function startNew() {
@@ -2234,6 +2364,31 @@ export default function FinancePage({
                   >
                     Line Items
                   </div>
+
+                  {documentType === "quote" && (
+                    <div style={{ margin: "0 0 14px", padding: 14, border: "1px solid rgba(0,180,219,.28)", borderRadius: 10, background: "rgba(0,180,219,.06)" }}>
+                      <div style={{ fontWeight: 700, marginBottom: 5 }}>Recorded labour</div>
+                      <div style={{ fontSize: 12, opacity: 0.78, marginBottom: 10 }}>
+                        Add completed time for the selected job as one editable quote line, priced using its customer charge-out rate.
+                      </div>
+                      <button
+                        type="button"
+                        onClick={addRecordedLabourToQuote}
+                        style={secondaryButton}
+                        disabled={
+                          !form.jobId ||
+                          String(form.status || "Draft").trim().toLowerCase() !== "draft" ||
+                          (form.lineItems || []).some((item) =>
+                            String(item.recordedLabourJobId || "") === String(form.jobId) ||
+                            (!item.recordedLabourJobId &&
+                              /^Labour\s*[–-].*recorded hours$/i.test(String(item.description || "").trim()))
+                          )
+                        }
+                      >
+                        + Add labour from recorded time
+                      </button>
+                    </div>
+                  )}
 
                   <div
                     style={{

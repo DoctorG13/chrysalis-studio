@@ -42,6 +42,8 @@ export default function BizzibuddiAccountPage() {
   const [businessLogoVersion, setBusinessLogoVersion] = useState(0);
   const [message, setMessage] = useState("");
   const [actionNotice, setActionNotice] = useState(null);
+  const [businessRefreshDialogOpen, setBusinessRefreshDialogOpen] = useState(false);
+  const [businessRefreshBusy, setBusinessRefreshBusy] = useState(false);
   const [buddiPrompt, setBuddiPrompt] = useState("");
   const [people, setPeople] = useState([]);
   const [jobs, setJobs] = useState([]);
@@ -955,6 +957,34 @@ export default function BizzibuddiAccountPage() {
     return result.entry;
   }
 
+  async function createProductionTimeEntry(payload) {
+    const result = await bizzibuddiAuthRequest("/api/bizzibuddi/auth/production/time", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    setProductionTimeEntries((current) => [result.entry, ...current]);
+    return result.entry;
+  }
+
+  async function updateProductionTimeEntry(entryId, payload) {
+    const result = await bizzibuddiAuthRequest(
+      "/api/bizzibuddi/auth/production/time/" + encodeURIComponent(entryId),
+      { method: "PUT", body: JSON.stringify(payload) }
+    );
+    setProductionTimeEntries((current) =>
+      current.map((entry) => entry.id === entryId ? result.entry : entry)
+    );
+    return result.entry;
+  }
+
+  async function deleteProductionTimeEntry(entryId) {
+    await bizzibuddiAuthRequest(
+      "/api/bizzibuddi/auth/production/time/" + encodeURIComponent(entryId),
+      { method: "DELETE" }
+    );
+    setProductionTimeEntries((current) => current.filter((entry) => entry.id !== entryId));
+  }
+
   function finishFirstRun(nextView = "dashboard") {
     if (account?.id) {
       try {
@@ -1303,7 +1333,29 @@ export default function BizzibuddiAccountPage() {
           />
         )}
         {view === "plans" && <PlansPanel onSelectPlan={selectPlan} />}
-        {view === "account" && <BusinessProfilePanel account={account} onBack={() => selectView("dashboard")} onResetBusiness={resetBusinessData} onAccountUpdate={setAccount} onLogoChange={() => setBusinessLogoVersion((version) => version + 1)} logoVersion={businessLogoVersion} />}
+        {view === "account" && <BusinessProfilePanel account={account} onBack={() => selectView("dashboard")} onResetBusiness={resetBusinessData} onAccountUpdate={setAccount} onLogoChange={() => setBusinessLogoVersion((version) => version + 1)} onBusinessDetailsChanged={() => setBusinessRefreshDialogOpen(true)} logoVersion={businessLogoVersion} />}
+        {businessRefreshDialogOpen && (
+          <BusinessDocumentRefreshDialog
+            busy={businessRefreshBusy}
+            onCancel={() => setBusinessRefreshDialogOpen(false)}
+            onConfirm={async () => {
+              setBusinessRefreshBusy(true);
+              try {
+                const result = await bizzibuddiAuthRequest("/api/bizzibuddi/auth/documents/refresh-business-profile", { method: "POST" });
+                const summary = result.result || {};
+                const invoicePayload = await bizzibuddiAuthRequest("/api/bizzibuddi/auth/invoices", { cache: "no-store" });
+                setInvoices(Array.isArray(invoicePayload?.invoices) ? invoicePayload.invoices : []);
+                setBusinessRefreshDialogOpen(false);
+                notifyAction("success", `Updated ${summary.updatedInvoices || 0} invoices and ${summary.updatedQuotes || 0} quotes. Original business and payment details were retained in document history.`);
+              } catch (error) {
+                setBusinessRefreshDialogOpen(false);
+                notifyAction("error", error.message || "Existing documents could not be updated.");
+              } finally {
+                setBusinessRefreshBusy(false);
+              }
+            }}
+          />
+        )}
         {view === "membership" && <MembershipPanel account={account} onBack={() => selectView("dashboard")} onSelectPlan={selectPlan} />}
         {view === "dashboard" && <DashboardPanel account={account} onPlans={() => selectView("plans")} onPeople={() => selectView("people")} onJobs={(jobId) => selectView("jobs", jobId ? { jobId } : {})} onCalendar={(appointmentId) => selectView("calendar", appointmentId ? { appointmentId } : {})} onFinance={(invoiceId) => selectView("finance", invoiceId ? { invoiceId } : {})} onAutomation={() => selectView("automation")} onProduction={(jobId) => selectView("production", jobId ? { jobId } : {})} onReports={() => selectView("reports")} onDashboard={() => selectView("dashboard")} onBuddi={() => openBuddi()} onAttentionBuddi={() => openBuddi("What needs attention today?")} onLogout={handleLogout} people={people} jobs={jobs} appointments={appointments} invoices={invoices} automationEvents={automationEvents} productionRecords={productionRecords} productionTimeEntries={productionTimeEntries} onGettingStartedBuddi={() => selectView("help")} />}
         {view === "finance" && (
@@ -1314,6 +1366,7 @@ export default function BizzibuddiAccountPage() {
             jobPayments={jobPayments}
             people={people}
             automationEvents={automationEvents}
+            timeEntries={productionTimeEntries}
             initialInvoiceId={deepLink.invoiceId}
             initialExpenseId={deepLink.expenseId}
             onExpensesChange={setSearchExpenses}
@@ -1492,6 +1545,13 @@ export default function BizzibuddiAccountPage() {
             jobs={jobs}
             initialPersonId={deepLink.personId}
             people={people}
+            account={account}
+            timeEntries={productionTimeEntries}
+            onStartTimer={startProductionTimer}
+            onStopTimer={stopProductionTimer}
+            onCreateTimeEntry={createProductionTimeEntry}
+            onUpdateTimeEntry={updateProductionTimeEntry}
+            onDeleteTimeEntry={deleteProductionTimeEntry}
             onNotify={notifyAction}
             onAddJob={async (job) => {
               const result = await bizzibuddiAuthRequest("/api/bizzibuddi/auth/jobs", {
@@ -1543,6 +1603,9 @@ export default function BizzibuddiAccountPage() {
             timeEntries={productionTimeEntries}
             onStartTimer={startProductionTimer}
             onStopTimer={stopProductionTimer}
+            onCreateTimeEntry={createProductionTimeEntry}
+            onUpdateTimeEntry={updateProductionTimeEntry}
+            onDeleteTimeEntry={deleteProductionTimeEntry}
             initialJobId={deepLink.jobId}
             onSave={saveProductionRecord}
             onBack={() => selectView("dashboard")}
@@ -2981,6 +3044,30 @@ function CustomFieldsEditor({ entityType, entityId, onChange }) {
   );
 }
 
+function BusinessDocumentRefreshDialog({ onConfirm, onCancel, busy = false }) {
+  return (
+    <div role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onCancel?.(); }} style={{ position: "fixed", inset: 0, zIndex: 11000, display: "grid", placeItems: "center", padding: 20, background: "rgba(3, 10, 20, .78)", backdropFilter: "blur(5px)" }}>
+      <section role="alertdialog" aria-modal="true" aria-labelledby="business-refresh-title" aria-describedby="business-refresh-description" style={{ width: "min(100%, 560px)", padding: 26, borderRadius: 18, background: "#10263A", color: "#F7FAFC", border: "1px solid rgba(148, 180, 207, .28)", boxShadow: "0 28px 90px rgba(0,0,0,.58)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16 }}>
+          <span aria-hidden="true" style={{ width: 42, height: 42, borderRadius: 12, display: "grid", placeItems: "center", background: "rgba(37,99,235,.18)", color: "#8AB4FF", fontSize: 21 }}>↻</span>
+          <div><p style={{ margin: 0, color: "#8AB4FF", fontSize: 11, fontWeight: 800, letterSpacing: ".12em" }}>BUSINESS PROFILE UPDATED</p><h2 id="business-refresh-title" style={{ margin: "4px 0 0", fontSize: 21, lineHeight: 1.25 }}>Update existing documents?</h2></div>
+        </div>
+        <p id="business-refresh-description" style={{ margin: "0 0 18px", color: "#D2DCE7", lineHeight: 1.6, fontSize: 14 }}>Would you like BizziBuddi to apply your latest business information to your existing quotes and invoices?</p>
+        <div style={{ padding: 16, borderRadius: 12, background: "rgba(3, 17, 31, .58)", border: "1px solid rgba(148,180,207,.16)", marginBottom: 18 }}>
+          <strong style={{ display: "block", marginBottom: 8, fontSize: 13 }}>Business details that will be refreshed</strong>
+          <ul style={{ margin: "0 0 14px", paddingLeft: 19, color: "#D2DCE7", fontSize: 13, lineHeight: 1.7 }}><li>Business name, contact details and logo</li><li>Address, website and payment instructions</li><li>Bank details, business type and tax registration details</li></ul>
+          <strong style={{ display: "block", marginBottom: 7, fontSize: 13 }}>Your financial information stays unchanged</strong>
+          <p style={{ margin: 0, color: "#B8C6D6", fontSize: 13, lineHeight: 1.6 }}>Quote and invoice amounts, line items, tax calculations, payment records and balances are not changed. Original business and payment details are retained in document history, including for issued invoices and previously sent quotes.</p>
+        </div>
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
+          <button type="button" onClick={onCancel} disabled={busy} style={{ ...secondaryButton, width: "auto", marginTop: 0, minWidth: 164 }}>Keep existing details</button>
+          <button type="button" onClick={onConfirm} disabled={busy} style={{ ...primaryButton, width: "auto", marginTop: 0, minWidth: 164 }}>{busy ? "Updating…" : "Update documents"}</button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function BizziBuddiConfirmDialog({ title, message, confirmLabel = "Delete", onConfirm, onCancel, busy = false }) {
   return (
     <div
@@ -3902,7 +3989,7 @@ function PeoplePanel({ people, jobs, appointments, invoices, productionRecords, 
   </section>;
 }
 
-function JobsPanel({ jobs, people, onAddJob, onUpdateJob, onDeleteJob, initialJobId, initialPersonId, onNotify, onOpenProduction, onOpenJob, onBack }) {
+function JobsPanel({ jobs, people, account, timeEntries, onStartTimer, onStopTimer, onCreateTimeEntry, onUpdateTimeEntry, onDeleteTimeEntry, onAddJob, onUpdateJob, onDeleteJob, initialJobId, initialPersonId, onNotify, onOpenProduction, onOpenJob, onBack }) {
   const [showForm, setShowForm] = useState(false);
   const [editingJob, setEditingJob] = useState(null);
   const [error, setError] = useState("");
@@ -3945,7 +4032,8 @@ function JobsPanel({ jobs, people, onAddJob, onUpdateJob, onDeleteJob, initialJo
     setSelectedJobId(String(job.id));
     setTimelineJobId(null);
     setTimeline([]);
-    startEdit(job);
+    setEditingJob(null);
+    setShowForm(false);
   }, [initialJobId, jobs]);
 
   async function toggleTimeline(job) {
@@ -4006,6 +4094,9 @@ function JobsPanel({ jobs, people, onAddJob, onUpdateJob, onDeleteJob, initialJo
         dueDate: String(form.get("dueDate") || ""),
         description: String(form.get("description") || "").trim(),
         price: Number(form.get("price") || 0),
+        hourlyRate: String(form.get("hourlyRate") || "").trim() === ""
+          ? null
+          : Number(form.get("hourlyRate")),
       };
 
       let savedJob;
@@ -4068,7 +4159,8 @@ function JobsPanel({ jobs, people, onAddJob, onUpdateJob, onDeleteJob, initialJo
     setTimelineJobId(null);
     setTimeline([]);
 
-    startEdit(job);
+    setEditingJob(null);
+    setShowForm(false);
 
     window.requestAnimationFrame(() => {
       focusedJobRef.current?.scrollIntoView({
@@ -4193,6 +4285,10 @@ function JobsPanel({ jobs, people, onAddJob, onUpdateJob, onDeleteJob, initialJo
         <label style={fieldStyle}>Price (AUD)
           <input name="price" type="number" min="0" step="0.01" defaultValue={editingJob?.price || ""} placeholder="0.00" style={inputStyle} />
         </label>
+        <label style={fieldStyle}>Job labour rate (AUD per hour)
+          <input name="hourlyRate" type="number" min="0" step="0.01" defaultValue={editingJob?.hourlyRate ?? ""} placeholder="Use business default rate" style={inputStyle} />
+          <small style={{ ...smallText, marginTop: 4 }}>Leave blank to use the default rate in your Business Profile. Changes apply to new time entries only.</small>
+        </label>
         <label style={fieldStyle}>Status
           <select name="status" defaultValue={editingJob?.status || "New"} style={inputStyle}>
             <option>New</option>
@@ -4256,6 +4352,11 @@ function JobsPanel({ jobs, people, onAddJob, onUpdateJob, onDeleteJob, initialJo
                   {Number(job.price || 0) > 0 && (
                     <span style={jobMetaBadge}>
                       {"$" + Number(job.price).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  )}
+                  {job.hourlyRate != null && (
+                    <span style={jobMetaBadge}>
+                      {"Labour rate $" + Number(job.hourlyRate).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "/hr"}
                     </span>
                   )}
                 </div>
@@ -4323,14 +4424,26 @@ function JobsPanel({ jobs, people, onAddJob, onUpdateJob, onDeleteJob, initialJo
                 </div>
               )}
             </div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end", width: "100%", marginTop: 12 }}>
+              <QuickJobTimeActions
+                job={job}
+                account={account}
+                timeEntries={(timeEntries || []).filter((entry) => String(entry.jobId) === String(job.id))}
+                allTimeEntries={timeEntries || []}
+                onStartTimer={onStartTimer}
+                onStopTimer={onStopTimer}
+                onCreateTimeEntry={onCreateTimeEntry}
+                onUpdateTimeEntry={onUpdateTimeEntry}
+                onDeleteTimeEntry={onDeleteTimeEntry}
+              />
               <span style={jobStatus}>{job.status}</span>
-              <button type="button" onClick={() => toggleTimeline(job)} style={smallActionButton}>
+              <button type="button" onClick={() => toggleTimeline(job)} style={{ ...smallActionButton, ...jobActionButtonStyle, width: "auto", margin: 0 }}>
                 {timelineJobId === job.id ? "Hide timeline" : "Timeline"}
               </button>
-              <button type="button" onClick={() => onOpenProduction(job.id)} style={smallActionButton}>Production</button>
-              <button type="button" onClick={() => startEdit(job)} style={smallActionButton}>Edit</button>
-              <button type="button" onClick={() => handleDelete(job)} style={smallDangerButton}>Delete</button>
+              <button type="button" onClick={() => handleOpenJob(job.id)} style={{ ...smallActionButton, ...jobActionButtonStyle, width: "auto", margin: 0 }}>Open workspace</button>
+              <button type="button" onClick={() => onOpenProduction(job.id)} style={{ ...smallActionButton, ...jobActionButtonStyle, width: "auto", margin: 0 }}>Production</button>
+              <button type="button" onClick={() => startEdit(job)} style={{ ...smallActionButton, ...jobActionButtonStyle, width: "auto", margin: 0 }}>Edit</button>
+              <button type="button" onClick={() => handleDelete(job)} style={{ ...smallDangerButton, ...jobActionButtonStyle, width: "auto", margin: 0 }}>Delete</button>
               {timelineJobId === job.id && (
                 <div style={{ width: "100%", marginTop: 14, paddingTop: 14, borderTop: "1px solid " + BORDER }}>
                   <small style={smallText}>JOB TIMELINE</small>
@@ -4363,6 +4476,23 @@ function JobsPanel({ jobs, people, onAddJob, onUpdateJob, onDeleteJob, initialJo
                 </div>
               )}
             </div>
+            {isFocused && !showForm && (
+              <div style={{ width: "100%", flex: "1 1 100%", marginTop: 16 }}>
+                <IndividualJobWorkspace
+                  job={job}
+                  account={account}
+                  timeEntries={(timeEntries || []).filter((entry) => String(entry.jobId) === String(job.id))}
+                  allTimeEntries={timeEntries || []}
+                  onStartTimer={onStartTimer}
+                  onStopTimer={onStopTimer}
+                  onCreateTimeEntry={onCreateTimeEntry}
+                  onUpdateTimeEntry={onUpdateTimeEntry}
+                  onDeleteTimeEntry={onDeleteTimeEntry}
+                  onEditJob={() => startEdit(job)}
+                  onOpenProduction={() => onOpenProduction?.(job.id)}
+                />
+              </div>
+            )}
             {showForm && editingJob?.id === job.id && (
               <div style={{ marginTop: 14, width: "100%", minWidth: 0, flex: "1 1 100%" }}>
                 {showForm && editingJob?.id === job.id && (
@@ -4391,6 +4521,10 @@ function JobsPanel({ jobs, people, onAddJob, onUpdateJob, onDeleteJob, initialJo
         </label>
         <label style={fieldStyle}>Price (AUD)
           <input name="price" type="number" min="0" step="0.01" defaultValue={editingJob?.price || ""} placeholder="0.00" style={inputStyle} />
+        </label>
+        <label style={fieldStyle}>Job labour rate (AUD per hour)
+          <input name="hourlyRate" type="number" min="0" step="0.01" defaultValue={editingJob?.hourlyRate ?? ""} placeholder="Use business default rate" style={inputStyle} />
+          <small style={{ ...smallText, marginTop: 4 }}>Leave blank to use the default rate in your Business Profile. Changes apply to new time entries only.</small>
         </label>
         <label style={fieldStyle}>Status
           <select name="status" defaultValue={editingJob?.status || "New"} style={inputStyle}>
@@ -4447,7 +4581,7 @@ function PlansPanel({ onSelectPlan }) {
   return <section id="plans-membership"><div style={centerStyle}><h2 style={sectionHeading}>Get more time back.</h2><p style={copyStyle}>Choose the level of BizziBuddi that fits your business. Your selected membership is saved to your BizziBuddi account in this development preview.</p></div><div style={plansGrid}>{plans.map((plan) => <article key={plan.id} style={{ ...cardStyle(), border: plan.featured ? `2px solid ${RED}` : `1px solid ${BORDER}`, display: "flex", flexDirection: "column" }}>{plan.featured && <span style={popularBadge}>MOST POPULAR</span>}<h3 style={planTitle}>{plan.name}</h3><div style={priceStyle}>{plan.price}<small style={smallText}>{plan.period}</small></div><p style={copyStyle}>{plan.description}</p><ul style={{ paddingLeft: 20, lineHeight: 2, flex: 1 }}>{plan.features.map((feature) => <li key={feature}>{feature}</li>)}</ul><button type="button" onClick={() => onSelectPlan(plan.name)} style={plan.featured ? primaryButton : secondaryButton}>{plan.name === "Free" ? "Start Free" : `Choose ${plan.name}`}</button></article>)}</div></section>;
 }
 
-function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, logoVersion }) {
+function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusinessDetailsChanged, logoVersion }) {
   const [profile, setProfile] = useState(null);
   const [personalName, setPersonalName] = useState(account?.name || "");
   const [businessName, setBusinessName] = useState(account?.business || "");
@@ -4455,6 +4589,15 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, logoVersio
   const [businessEmail, setBusinessEmail] = useState(account?.businessEmail || "");
   const [businessAddress, setBusinessAddress] = useState(account?.businessAddress || "");
   const [businessWebsite, setBusinessWebsite] = useState(account?.businessWebsite || "");
+  const [paymentBankAccountName, setPaymentBankAccountName] = useState(account?.paymentBankAccountName || "");
+  const [paymentBankBsb, setPaymentBankBsb] = useState(account?.paymentBankBsb || "");
+  const [paymentBankAccountNumber, setPaymentBankAccountNumber] = useState(account?.paymentBankAccountNumber || "");
+  const [paymentPayId, setPaymentPayId] = useState(account?.paymentPayId || "");
+  const [paymentInstructions, setPaymentInstructions] = useState(account?.paymentInstructions || "");
+  const [acceptedPaymentMethods, setAcceptedPaymentMethods] = useState(account?.acceptedPaymentMethods || ["Bank transfer"]);
+  const [defaultHourlyRate, setDefaultHourlyRate] = useState(
+    account?.defaultHourlyRate == null ? "" : String(account.defaultHourlyRate)
+  );
   const [fields, setFields] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -4488,7 +4631,14 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, logoVersio
     setBusinessEmail(account?.businessEmail || "");
     setBusinessAddress(account?.businessAddress || "");
     setBusinessWebsite(account?.businessWebsite || "");
-  }, [account?.name, account?.business, account?.businessPhone, account?.businessEmail, account?.businessAddress, account?.businessWebsite]);
+    setPaymentBankAccountName(account?.paymentBankAccountName || "");
+    setPaymentBankBsb(account?.paymentBankBsb || "");
+    setPaymentBankAccountNumber(account?.paymentBankAccountNumber || "");
+    setPaymentPayId(account?.paymentPayId || "");
+    setPaymentInstructions(account?.paymentInstructions || "");
+    setAcceptedPaymentMethods(Array.isArray(account?.acceptedPaymentMethods) ? account.acceptedPaymentMethods : ["Bank transfer"]);
+    setDefaultHourlyRate(account?.defaultHourlyRate == null ? "" : String(account.defaultHourlyRate));
+  }, [account?.name, account?.business, account?.businessPhone, account?.businessEmail, account?.businessAddress, account?.businessWebsite, account?.paymentBankAccountName, account?.paymentBankBsb, account?.paymentBankAccountNumber, account?.paymentPayId, account?.paymentInstructions, account?.acceptedPaymentMethods, account?.defaultHourlyRate]);
 
   async function uploadBusinessLogo(file) {
     if (!file) return;
@@ -4513,6 +4663,7 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, logoVersio
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || "The business logo could not be uploaded.");
       onLogoChange?.();
+      await onBusinessDetailsChanged?.();
     } catch (error) {
       setLogoError(error.message || "The business logo could not be uploaded.");
     } finally {
@@ -4528,6 +4679,7 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, logoVersio
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || "The business logo could not be removed.");
       onLogoChange?.();
+      await onBusinessDetailsChanged?.();
     } catch (error) {
       setLogoError(error.message || "The business logo could not be removed.");
     } finally {
@@ -4557,10 +4709,18 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, logoVersio
           businessEmail: businessEmail.trim(),
           businessAddress: businessAddress.trim(),
           businessWebsite: businessWebsite.trim(),
+          paymentBankAccountName: paymentBankAccountName.trim(),
+          paymentBankBsb: paymentBankBsb.trim(),
+          paymentBankAccountNumber: paymentBankAccountNumber.trim(),
+          paymentPayId: paymentPayId.trim(),
+          paymentInstructions: paymentInstructions.trim(),
+          acceptedPaymentMethods,
+          defaultHourlyRate: defaultHourlyRate === "" ? null : Number(defaultHourlyRate),
           businessType: profile?.businessType || account?.businessType || "general",
         }),
       });
       onAccountUpdate?.(result.account);
+      await onBusinessDetailsChanged?.();
       setMessage("Your account and business details have been saved.");
     } catch (error) {
       setMessage(error.message || "Your business profile could not be saved.");
@@ -4583,11 +4743,18 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, logoVersio
           businessEmail: businessEmail.trim(),
           businessAddress: businessAddress.trim(),
           businessWebsite: businessWebsite.trim(),
+          paymentBankAccountName: paymentBankAccountName.trim(),
+          paymentBankBsb: paymentBankBsb.trim(),
+          paymentBankAccountNumber: paymentBankAccountNumber.trim(),
+          paymentPayId: paymentPayId.trim(),
+          paymentInstructions: paymentInstructions.trim(),
+          acceptedPaymentMethods,
           businessType,
         }),
       });
       setProfile((current) => ({ ...(current || {}), businessType: result.account.businessType, terminology: result.account.terminology }));
       onAccountUpdate?.(result.account);
+      await onBusinessDetailsChanged?.();
       const fieldsResult = await bizzibuddiAuthRequest("/api/bizzibuddi/auth/custom-fields");
       setFields(Array.isArray(fieldsResult.fields) ? fieldsResult.fields : []);
       setMessage("Business profile updated.");
@@ -4653,7 +4820,14 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, logoVersio
     businessPhone.trim() !== (account?.businessPhone || "") ||
     businessEmail.trim() !== (account?.businessEmail || "") ||
     businessAddress.trim() !== (account?.businessAddress || "") ||
-    businessWebsite.trim() !== (account?.businessWebsite || "");
+    businessWebsite.trim() !== (account?.businessWebsite || "") ||
+    paymentBankAccountName.trim() !== (account?.paymentBankAccountName || "") ||
+    paymentBankBsb.trim() !== (account?.paymentBankBsb || "") ||
+    paymentBankAccountNumber.trim() !== (account?.paymentBankAccountNumber || "") ||
+    paymentPayId.trim() !== (account?.paymentPayId || "") ||
+    paymentInstructions.trim() !== (account?.paymentInstructions || "") ||
+    JSON.stringify(acceptedPaymentMethods) !== JSON.stringify(account?.acceptedPaymentMethods || ["Bank transfer"]) ||
+    String(defaultHourlyRate).trim() !== String(account?.defaultHourlyRate ?? "");
 
   return (
     <article id="account-business-setup" style={{ ...reportCard, marginTop: 22 }}>
@@ -4754,9 +4928,47 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, logoVersio
           Website
           <input type="url" value={businessWebsite} onChange={(event) => setBusinessWebsite(event.target.value)} maxLength={300} autoComplete="url" placeholder="https://www.yourbusiness.com" disabled={saving} style={inputStyle} />
         </label>
+        <div style={{ marginTop: 18, padding: 14, border: "1px solid " + BORDER, borderRadius: 12, background: "rgba(255,255,255,.025)" }}>
+          <small style={smallText}>PAYMENT DETAILS</small>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12, marginTop: 10 }}>
+            <label style={fieldStyle}>Account name<input value={paymentBankAccountName} onChange={(event) => setPaymentBankAccountName(event.target.value)} maxLength={120} disabled={saving} style={inputStyle} /></label>
+            <label style={fieldStyle}>BSB<input value={paymentBankBsb} onChange={(event) => setPaymentBankBsb(event.target.value)} maxLength={20} placeholder="000-000" disabled={saving} style={inputStyle} /></label>
+            <label style={fieldStyle}>Account number<input value={paymentBankAccountNumber} onChange={(event) => setPaymentBankAccountNumber(event.target.value)} maxLength={40} disabled={saving} style={inputStyle} /></label>
+            <label style={fieldStyle}>PayID<input value={paymentPayId} onChange={(event) => setPaymentPayId(event.target.value)} maxLength={120} placeholder="Mobile number or email" disabled={saving} style={inputStyle} /></label>
+          </div>
+          <div style={{ marginTop: 12 }}>
+            <small style={smallText}>ACCEPTED PAYMENT METHODS</small>
+            <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginTop: 8 }}>
+              {["Bank transfer", "PayID", "Cash", "Card", "EFTPOS", "Cheque", "Other"].map((method) => <label key={method} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}><input type="checkbox" checked={acceptedPaymentMethods.includes(method)} onChange={(event) => setAcceptedPaymentMethods((current) => event.target.checked ? [...current, method] : current.filter((item) => item !== method))} disabled={saving} />{method}</label>)}
+            </div>
+          </div>
+          <label style={{ ...fieldStyle, marginTop: 12 }}>Payment instructions<textarea value={paymentInstructions} onChange={(event) => setPaymentInstructions(event.target.value)} maxLength={1000} rows={3} placeholder="Include a reference, preferred payment timing or other instructions." disabled={saving} style={{ ...inputStyle, minHeight: 82, resize: "vertical" }} /></label>
+          <p style={{ ...smallText, margin: "5px 0 0" }}>These details are copied onto new quotes and invoices. Updating your profile won't change documents already created.</p>
+        </div>
+        <div style={{ marginTop: 18, padding: 14, border: "1px solid " + BORDER, borderRadius: 12, background: "rgba(255,255,255,.025)" }}>
+          <small style={smallText}>PRODUCTION LABOUR COSTING</small>
+          <label style={fieldStyle}>
+            Default labour rate (AUD per hour)
+            <input
+              type="number"
+              min="0"
+              max="100000000"
+              step="0.01"
+              value={defaultHourlyRate}
+              onChange={(event) => setDefaultHourlyRate(event.target.value)}
+              placeholder="e.g. 45.00"
+              disabled={saving}
+              style={inputStyle}
+            />
+          </label>
+          <p style={{ ...smallText, margin: "5px 0 0" }}>
+            Used for new production time entries unless a job has its own hourly rate. Existing time entries keep the rate recorded when they were logged.
+          </p>
+        </div>
         <button type="button" onClick={saveBusinessProfile} disabled={saving || !businessName.trim() || !personalName.trim() || !profileChanged} style={{ ...primaryButton, width: "auto", minHeight: 44, marginTop: 8 }}>
           {saving ? "Saving…" : "Save account & business details"}
         </button>
+        {message && <p role="status" aria-live="polite" style={{ margin: "10px 0 0", padding: "10px 12px", borderRadius: 8, color: /saved|updated/i.test(message) ? "#86efac" : "#fecaca", background: /saved|updated/i.test(message) ? "rgba(34,197,94,.10)" : "rgba(239,68,68,.10)", border: "1px solid " + (/saved|updated/i.test(message) ? "rgba(34,197,94,.28)" : "rgba(239,68,68,.28)") }}>{message}</p>}
       </div>
 
       <div style={{ marginTop: 22, paddingTop: 18, borderTop: "1px solid " + BORDER }}>
@@ -4810,12 +5022,11 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, logoVersio
           <button type="button" onClick={addField} disabled={saving || !newField.name.trim()} style={{ ...primaryButton, width: "auto", minHeight: 40 }}>{saving ? "Saving…" : "+ Add custom field"}</button>
         </div>
       </div>
-      {message && <p style={{ ...smallText, marginBottom: 0 }}>{message}</p>}
     </article>
   );
 }
 
-function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdate, onLogoChange, logoVersion }) {
+function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdate, onLogoChange, onBusinessDetailsChanged, logoVersion }) {
   const [resetOpen, setResetOpen] = useState(false);
   const [confirmation, setConfirmation] = useState("");
   const [resetting, setResetting] = useState(false);
@@ -4839,14 +5050,14 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
   }
 
   return (
-    <section style={cardStyle(940)}>
+    <section id="account-details" style={cardStyle(940)}>
       <button type="button" onClick={onBack} style={textButton}>← Back to business</button>
       <div style={{ marginTop: 22 }}>
         <p style={eyebrowStyle}>SETTINGS / BUSINESS PROFILE</p>
         <h2 style={sectionHeading}>Business profile.</h2>
         <p style={copyStyle}>Manage your personal details, business contact information, industry, terminology and custom fields.</p>
       </div>
-      <BusinessSetupPanel account={account} onAccountUpdate={onAccountUpdate} onLogoChange={onLogoChange} logoVersion={logoVersion} />
+      <BusinessSetupPanel account={account} onAccountUpdate={onAccountUpdate} onLogoChange={onLogoChange} onBusinessDetailsChanged={onBusinessDetailsChanged} logoVersion={logoVersion} />
       <article id="settings-data" style={{ ...reportCard, marginTop: 22, borderColor: "rgba(220,38,38,.38)" }}>
         <div style={reportCardHeading}>
           <div>
@@ -5912,7 +6123,271 @@ function AutomationPanel({ account, events, invoices, onPlans, onRunChecks, onBa
   </section>;
 }
 
-function ProductionPanel({ account, jobs, records, templates, timeEntries, initialJobId, onPlans, onSave, onBack, onCreateTemplate, onUpdateTemplate, onDeleteTemplate, onStartTimer, onStopTimer }) {
+function QuickJobTimeActions({ job, account, timeEntries, allTimeEntries, onStartTimer, onStopTimer, onCreateTimeEntry, onUpdateTimeEntry, onDeleteTimeEntry }) {
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingEntry, setEditingEntry] = useState(null);
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [hours, setHours] = useState("0");
+  const [minutes, setMinutes] = useState("0");
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [now, setNow] = useState(Date.now());
+  const [timePanelOpen, setTimePanelOpen] = useState(false);
+  const [showEntries, setShowEntries] = useState(false);
+  const [pendingDeleteEntry, setPendingDeleteEntry] = useState(null);
+  const activeTimer = (allTimeEntries || []).find((entry) => !entry.stoppedAt) || null;
+  const jobTimer = (timeEntries || []).find((entry) => !entry.stoppedAt) || null;
+  const totalSeconds = (timeEntries || []).reduce((sum, entry) => sum + (entry.stoppedAt ? Number(entry.durationSeconds || 0) : Math.max(0, Math.round((now - new Date(entry.startedAt).getTime()) / 1000))), 0);
+  const money = (value) => new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" }).format(Number(value || 0));
+  const duration = (seconds) => `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+  const effectiveRate = job.hourlyRate ?? account?.defaultHourlyRate ?? null;
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  async function toggleTimer() {
+    setBusy(true); setError("");
+    try {
+      if (jobTimer) await onStopTimer(jobTimer.id);
+      else await onStartTimer(job.id);
+    } catch (err) { setError(err.message || "Could not update the timer."); }
+    finally { setBusy(false); }
+  }
+
+  function openNewEntry() {
+    setEditingEntry(null); setDate(new Date().toISOString().slice(0, 10)); setHours("0"); setMinutes("0"); setNotes(""); setFormOpen(true); setError("");
+  }
+
+  function openEditEntry(entry) {
+    const seconds = Number(entry.durationSeconds || 0);
+    setEditingEntry(entry);
+    setDate(entry.date || entry.startedAt?.slice(0, 10) || new Date().toISOString().slice(0, 10));
+    const totalMinutes = Math.round(seconds / 60);
+    setHours(String(Math.floor(totalMinutes / 60)));
+    setMinutes(String(totalMinutes % 60));
+    setNotes(entry.notes || "");
+    setFormOpen(true); setError("");
+  }
+
+  async function saveTime(event) {
+    event.preventDefault();
+    const wholeHours = Number(hours || 0);
+    const extraMinutes = Number(minutes || 0);
+    if (!Number.isInteger(wholeHours) || wholeHours < 0 || !Number.isInteger(extraMinutes) || extraMinutes < 0 || extraMinutes > 59 || (wholeHours === 0 && extraMinutes === 0) || wholeHours + extraMinutes / 60 > 1000) {
+      setError("Enter a valid duration: hours and 0–59 minutes, with a total greater than zero.");
+      return;
+    }
+    setBusy(true); setError("");
+    try {
+      const payload = { jobId: job.id, date, durationHours: wholeHours + extraMinutes / 60, notes };
+      if (editingEntry) await onUpdateTimeEntry(editingEntry.id, payload);
+      else await onCreateTimeEntry(payload);
+      setFormOpen(false); setEditingEntry(null); setHours("0"); setMinutes("0"); setNotes("");
+    } catch (err) { setError(err.message || "Could not save the time entry."); }
+    finally { setBusy(false); }
+  }
+
+  async function confirmDeleteEntry() {
+    if (!pendingDeleteEntry) return;
+    setBusy(true); setError("");
+    try {
+      await onDeleteTimeEntry(pendingDeleteEntry.id);
+      if (editingEntry?.id === pendingDeleteEntry.id) {
+        setFormOpen(false);
+        setEditingEntry(null);
+      }
+      setPendingDeleteEntry(null);
+    } catch (err) {
+      setError(err.message || "Could not delete the time entry.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div style={{ display: "contents" }}>
+    <button
+      type="button"
+      onClick={() => setTimePanelOpen((value) => !value)}
+      aria-expanded={timePanelOpen}
+      style={{ ...smallActionButton, ...jobActionButtonStyle, width: "auto", margin: 0, borderColor: timePanelOpen ? CYAN : BORDER, color: timePanelOpen ? CYAN : undefined, background: timePanelOpen ? "rgba(0,180,219,.10)" : undefined }}
+    >
+      {timePanelOpen ? "Hide time" : `Time${jobTimer ? " · Running" : totalSeconds > 0 ? ` · ${duration(totalSeconds)}` : ""}`}
+    </button>
+
+    {timePanelOpen && <div style={{ width: "100%", flex: "1 1 100%", minWidth: 0, marginTop: 7, padding: 10, borderRadius: 10, border: "1px solid " + BORDER, background: "rgba(255,255,255,.025)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <button type="button" disabled={busy || (!jobTimer && Boolean(activeTimer))} onClick={toggleTimer} style={{ ...(jobTimer ? secondaryButton : primaryButton), ...(jobTimer ? { background: "rgba(190,65,75,.14)", border: "1px solid rgba(220,105,115,.42)", color: "#E6A0A6" } : {}), width: "auto", margin: 0, ...jobActionButtonStyle, fontSize: 12, opacity: busy || (!jobTimer && Boolean(activeTimer)) ? .5 : 1 }}>{busy ? (jobTimer ? "Stopping…" : "Starting…") : jobTimer ? "■ Stop timer" : "▶ Start timer"}</button>
+        <button type="button" disabled={busy || Boolean(activeTimer)} onClick={() => formOpen && !editingEntry ? setFormOpen(false) : openNewEntry()} style={{ ...secondaryButton, width: "auto", margin: 0, ...jobActionButtonStyle, fontSize: 12, opacity: busy || activeTimer ? .55 : 1 }}>＋ Add time</button>
+        <span style={{ ...smallText, fontSize: 11, marginLeft: "auto" }}>{jobTimer ? `● RUNNING · ${duration(Math.max(0, Math.round((now - new Date(jobTimer.startedAt).getTime()) / 1000)))}` : `${duration(totalSeconds)} recorded`}</span>
+        {(timeEntries || []).length > 0 && <button type="button" onClick={() => setShowEntries((value) => !value)} style={{ ...smallActionButton, ...jobActionButtonStyle, width: "auto", fontSize: 11 }}>{showEntries ? "Hide entries" : `Time entries (${timeEntries.length})`}</button>}
+      </div>
+      {activeTimer && !jobTimer && <p style={{ ...smallText, margin: "7px 0 0" }}>A timer is already running on another job. Stop it before recording more time.</p>}
+      {formOpen && <form onSubmit={saveTime} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 9, marginTop: 10, paddingTop: 10, borderTop: "1px solid " + BORDER }}>
+        <strong style={{ gridColumn: "1 / -1", fontSize: 13 }}>{editingEntry ? "Edit time entry" : "Add time manually"}</strong>
+        <label style={fieldStyle}>Date<input required type="date" value={date} onChange={(event) => setDate(event.target.value)} style={inputStyle} /></label>
+        <label style={fieldStyle}>Hours<input type="number" min="0" max="1000" step="1" value={hours} onChange={(event) => setHours(event.target.value)} placeholder="0" style={inputStyle} /></label>
+        <label style={fieldStyle}>Minutes<input type="number" min="0" max="59" step="1" value={minutes} onChange={(event) => setMinutes(event.target.value)} placeholder="0" style={inputStyle} /></label>
+        <label style={{ ...fieldStyle, gridColumn: "1 / -1" }}>Notes<textarea rows={2} maxLength={500} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="What work was completed?" style={{ ...inputStyle, minHeight: 54 }} /></label>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", gridColumn: "1 / -1" }}><button type="submit" disabled={busy} style={{ ...primaryButton, width: "auto", margin: 0 }}>{busy ? "Saving…" : editingEntry ? "Save changes" : "Save time"}</button><button type="button" disabled={busy} onClick={() => { setFormOpen(false); setEditingEntry(null); }} style={{ ...secondaryButton, width: "auto", margin: 0 }}>Cancel</button><span style={{ ...smallText, alignSelf: "center" }}>Rate applied: {effectiveRate == null ? "Not set" : money(effectiveRate) + "/hr"}</span></div>
+      </form>}
+      {showEntries && (timeEntries || []).length > 0 && <div style={{ marginTop: 10, paddingTop: 9, borderTop: "1px solid " + BORDER }}>
+        <div style={{ ...smallText, fontWeight: 800, marginBottom: 7 }}>RECORDED TIME · EDIT OR DELETE</div>
+        <div style={{ display: "grid", gap: 6 }}>
+          {(timeEntries || []).slice().sort((a, b) => String(b.date || b.startedAt || "").localeCompare(String(a.date || a.startedAt || ""))).map((entry) => {
+            const entryHours = Number(entry.durationSeconds || 0) / 3600;
+            return <div key={entry.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", padding: "8px 9px", borderRadius: 8, border: "1px solid rgba(255,255,255,.09)", background: "rgba(255,255,255,.025)" }}>
+              <div style={{ minWidth: 0, flex: "1 1 180px" }}><strong style={{ fontSize: 12 }}>{entry.date || entry.startedAt?.slice(0, 10) || "Timer entry"} · {entry.stoppedAt ? `${entryHours.toFixed(2)} hrs` : "Running"}</strong>{entry.notes && <div style={{ ...smallText, marginTop: 2 }}>{entry.notes}</div>}</div>
+              <div style={{ display: "flex", gap: 6 }}><button type="button" disabled={busy || !entry.stoppedAt} onClick={() => openEditEntry(entry)} style={{ ...smallActionButton, width: "auto" }}>Edit</button><button type="button" disabled={busy || !entry.stoppedAt} onClick={() => setPendingDeleteEntry(entry)} style={{ ...smallDangerButton, width: "auto" }}>Delete</button></div>
+            </div>;
+          })}
+        </div>
+      </div>}
+      {error && <p role="alert" style={{ ...smallText, color: "#FCA5A5", margin: "7px 0 0" }}>{error}</p>}
+    </div>}
+    {pendingDeleteEntry && <BizziBuddiConfirmDialog
+      title="Delete time entry?"
+      message={`Delete the ${pendingDeleteEntry.date || pendingDeleteEntry.startedAt?.slice(0, 10) || "selected"} time entry (${(Number(pendingDeleteEntry.durationSeconds || 0) / 3600).toFixed(2)} hours)? This cannot be undone.`}
+      onCancel={() => setPendingDeleteEntry(null)}
+      onConfirm={confirmDeleteEntry}
+      busy={busy}
+    />}
+  </div>;
+}
+
+function IndividualJobWorkspace({ job, account, timeEntries, allTimeEntries, onStartTimer, onStopTimer, onCreateTimeEntry, onUpdateTimeEntry, onDeleteTimeEntry, onEditJob, onOpenProduction }) {
+  const [tab, setTab] = useState("overview");
+  const [now, setNow] = useState(Date.now());
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingEntry, setEditingEntry] = useState(null);
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [hours, setHours] = useState("0");
+  const [minutes, setMinutes] = useState("0");
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [pendingDeleteEntry, setPendingDeleteEntry] = useState(null);
+  const activeTimer = (allTimeEntries || []).find((entry) => !entry.stoppedAt) || null;
+  const jobTimer = timeEntries.find((entry) => !entry.stoppedAt) || null;
+  const elapsedFor = (entry) => entry.stoppedAt ? Number(entry.durationSeconds || 0) : Math.max(0, Math.round((now - new Date(entry.startedAt).getTime()) / 1000));
+  const totalSeconds = timeEntries.reduce((sum, entry) => sum + elapsedFor(entry), 0);
+  const valuedEntries = timeEntries.filter((entry) => entry.hourlyRate != null);
+  const labourValue = valuedEntries.reduce((sum, entry) => sum + (elapsedFor(entry) / 3600) * Number(entry.hourlyRate), 0);
+  const unvaluedCount = timeEntries.length - valuedEntries.length;
+  const effectiveRate = job.hourlyRate ?? account?.defaultHourlyRate ?? null;
+  const money = (value) => new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" }).format(Number(value || 0));
+  const duration = (seconds) => `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  function resetForm() {
+    setFormOpen(false); setEditingEntry(null); setDate(new Date().toISOString().slice(0, 10)); setHours("0"); setMinutes("0"); setNotes(""); setError("");
+  }
+  function editEntry(entry) {
+    const totalMinutes = Math.round(Number(entry.durationSeconds || 0) / 60);
+    setEditingEntry(entry); setDate(String(entry.startedAt || "").slice(0, 10)); setHours(String(Math.floor(totalMinutes / 60))); setMinutes(String(totalMinutes % 60)); setNotes(entry.notes || ""); setFormOpen(true); setError("");
+  }
+  async function saveEntry(event) {
+    event.preventDefault();
+    const wholeHours = Number(hours || 0);
+    const extraMinutes = Number(minutes || 0);
+    if (!Number.isInteger(wholeHours) || wholeHours < 0 || !Number.isInteger(extraMinutes) || extraMinutes < 0 || extraMinutes > 59 || (wholeHours === 0 && extraMinutes === 0) || wholeHours + extraMinutes / 60 > 1000) {
+      setError("Enter a valid duration: hours and 0–59 minutes, with a total greater than zero.");
+      return;
+    }
+    setBusy(true); setError("");
+    try {
+      const payload = { jobId: job.id, date, durationHours: wholeHours + extraMinutes / 60, notes };
+      if (editingEntry) await onUpdateTimeEntry(editingEntry.id, payload); else await onCreateTimeEntry(payload);
+      resetForm();
+    } catch (err) { setError(err.message || "Could not save the time entry."); }
+    finally { setBusy(false); }
+  }
+  async function confirmDeleteEntry() {
+    if (!pendingDeleteEntry) return;
+    setBusy(true); setError("");
+    try {
+      await onDeleteTimeEntry(pendingDeleteEntry.id);
+      if (editingEntry?.id === pendingDeleteEntry.id) resetForm();
+      setPendingDeleteEntry(null);
+    } catch (err) {
+      setError(err.message || "Could not delete the time entry.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section style={{ border: "1px solid " + BORDER, borderRadius: 13, background: "rgba(3,17,30,.55)", overflow: "hidden" }}>
+    <nav aria-label="Job workspace" style={{ display: "flex", gap: 4, overflowX: "auto", padding: 8, borderBottom: "1px solid " + BORDER }}>
+      {[ ["overview", "Overview"], ["time", "Time & Labour"] ].map(([key, label]) => <button key={key} type="button" onClick={() => setTab(key)} aria-current={tab === key ? "page" : undefined} style={{ ...smallActionButton, width: "auto", whiteSpace: "nowrap", borderColor: tab === key ? CYAN : BORDER, color: tab === key ? CYAN : MUTED, background: tab === key ? "rgba(0,180,219,.10)" : "transparent" }}>{label}</button>)}
+    </nav>
+    <div style={{ padding: 15 }}>
+      {tab === "overview" ? <>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+          <div><small style={{ ...smallText, letterSpacing: ".08em" }}>JOB OVERVIEW</small><h3 style={{ margin: "5px 0", fontSize: 18 }}>{job.title || "Untitled job"}</h3><span style={smallText}>{job.clientName || "Unassigned client"}</span></div>
+          <button type="button" onClick={onEditJob} style={smallActionButton}>Edit job details</button>
+        </div>
+        {job.description && <p style={{ ...copyStyle, margin: "12px 0" }}>{job.description}</p>}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(145px,1fr))", gap: 10, marginTop: 12 }}>
+          <div style={jobMetaBadge}>Final job charge<strong style={{ display: "block", fontSize: 18, marginTop: 4 }}>{money(job.price)}</strong></div>
+          <div style={jobMetaBadge}>Labour value<strong style={{ display: "block", fontSize: 18, marginTop: 4 }}>{money(labourValue)}</strong></div>
+          <div style={jobMetaBadge}>Time recorded<strong style={{ display: "block", fontSize: 18, marginTop: 4 }}>{duration(totalSeconds)}</strong></div>
+        </div>
+        <p style={{ ...smallText, marginTop: 12 }}>The final job charge is independent of the calculated labour value. Editing the job charge will not change recorded time or labour costing.</p>
+        <button type="button" onClick={() => setTab("time")} style={{ ...primaryButton, maxWidth: 220, marginTop: 10 }}>Open Time & Labour →</button>
+      </> : <>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+          <div><small style={{ ...smallText, letterSpacing: ".08em" }}>TIME & LABOUR</small><h3 style={{ margin: "5px 0", fontSize: 18 }}>Track work on this job</h3><span style={smallText}>Rate applied to new entries: {effectiveRate == null ? "Not set" : money(effectiveRate) + "/hr"}</span></div>
+          <button type="button" onClick={onOpenProduction} style={smallActionButton}>Production overview</button>
+        </div>
+        <div aria-label="Time and labour actions" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 14, padding: 11, borderRadius: 10, background: "rgba(255,255,255,.035)", border: "1px solid " + BORDER }}>
+          <button type="button" disabled={busy || (!jobTimer && Boolean(activeTimer))} title={jobTimer ? "Stop and save this timer" : activeTimer ? "Stop the active timer on the other job first." : "Start timing this job"} onClick={async () => { setBusy(true); setError(""); try { if (jobTimer) await onStopTimer(jobTimer.id); else await onStartTimer(job.id); } catch (err) { setError(err.message || (jobTimer ? "Could not stop timer." : "Could not start timer.")); } finally { setBusy(false); } }} style={{ ...(jobTimer ? secondaryButton : primaryButton), ...(jobTimer ? { background: "rgba(190, 65, 75, .16)", border: "1px solid rgba(220, 105, 115, .48)", color: "#E6A0A6" } : {}), width: "auto", margin: 0, opacity: busy || (!jobTimer && Boolean(activeTimer)) ? .5 : 1 }}>{busy ? (jobTimer ? "Stopping…" : "Starting…") : jobTimer ? "■ Stop timer" : "▶ Start timer"}</button>
+          <button type="button" disabled={busy || Boolean(activeTimer)} onClick={() => { setEditingEntry(null); setDate(new Date().toISOString().slice(0, 10)); setHours("0"); setMinutes("0"); setNotes(""); setFormOpen(true); setError(""); }} style={{ ...secondaryButton, width: "auto", margin: 0, opacity: busy || activeTimer ? .5 : 1 }}>＋ Add time manually</button>
+          <button type="button" onClick={() => document.getElementById(`job-time-entries-${job.id}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" })} style={{ ...secondaryButton, width: "auto", margin: 0 }}>Edit / delete entries ↓</button>
+          {jobTimer && <span style={{ ...jobMetaBadge, flex: "1 1 180px", color: CYAN }}>● RUNNING · {duration(elapsedFor(jobTimer))}</span>}
+          {activeTimer && !jobTimer && <span style={{ ...smallText, alignSelf: "center" }}>A timer is running on another job. Stop it before starting or adding time here.</span>}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(135px,1fr))", gap: 9, marginTop: 13 }}>
+          <div style={jobMetaBadge}>Total time<strong style={{ display: "block", fontSize: 18, marginTop: 4 }}>{duration(totalSeconds)}</strong></div>
+          <div style={jobMetaBadge}>Labour value<strong style={{ display: "block", fontSize: 18, marginTop: 4 }}>{money(labourValue)}</strong></div>
+          <div style={jobMetaBadge}>Final job charge<strong style={{ display: "block", fontSize: 18, marginTop: 4 }}>{money(job.price)}</strong></div>
+          <div style={jobMetaBadge}>Difference<strong style={{ display: "block", fontSize: 18, marginTop: 4 }}>{money(Number(job.price || 0) - labourValue)}</strong></div>
+        </div>
+        {unvaluedCount > 0 && <p style={{ ...smallText, marginTop: 9 }}>{unvaluedCount} historical time entr{unvaluedCount === 1 ? "y has" : "ies have"} no saved hourly rate and are excluded from labour value.</p>}
+        {formOpen && <form onSubmit={saveEntry} style={{ ...personForm, marginTop: 14 }}>
+          <strong>{editingEntry ? "Edit time entry" : "Add manual time"}</strong>
+          <label style={fieldStyle}>Date<input required type="date" value={date} onChange={(event) => setDate(event.target.value)} style={inputStyle} /></label>
+          <label style={fieldStyle}>Hours<input type="number" min="0" max="1000" step="1" value={hours} onChange={(event) => setHours(event.target.value)} placeholder="0" style={inputStyle} /></label>
+        <label style={fieldStyle}>Minutes<input type="number" min="0" max="59" step="1" value={minutes} onChange={(event) => setMinutes(event.target.value)} placeholder="0" style={inputStyle} /></label>
+          <label style={fieldStyle}>Notes<textarea rows={2} maxLength={500} value={notes} onChange={(event) => setNotes(event.target.value)} style={{ ...inputStyle, minHeight: 65 }} /></label>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}><button type="submit" disabled={busy} style={{ ...primaryButton, width: "auto", margin: 0 }}>{busy ? "Saving…" : editingEntry ? "Save changes" : "Add time"}</button><button type="button" disabled={busy} onClick={resetForm} style={{ ...secondaryButton, width: "auto", margin: 0 }}>Cancel</button></div>
+          {error && <p role="alert" style={{ ...smallText, color: "#FCA5A5" }}>{error}</p>}
+        </form>}
+        <div id={`job-time-entries-${job.id}`} style={{ marginTop: 15, scrollMarginTop: 18 }}><strong style={{ fontSize: 13 }}>Time entries · Edit or delete individual records below</strong>
+          {timeEntries.length ? <div style={{ display: "grid", gap: 8, marginTop: 9 }}>{timeEntries.map((entry) => <div key={entry.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", border: "1px solid " + BORDER, borderRadius: 9, padding: 10 }}>
+            <div style={{ minWidth: 0, flex: "1 1 190px" }}><strong style={{ display: "block", fontSize: 12 }}>{new Date(entry.startedAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · {duration(elapsedFor(entry))}</strong><span style={smallText}>{entry.notes || (entry.stoppedAt ? "Completed time entry" : "Timer running")}{entry.hourlyRate == null ? " · Unvalued" : " · " + money(entry.hourlyRate) + "/hr"}</span></div>
+            {entry.stoppedAt && <div style={{ display: "flex", gap: 6 }}><button type="button" disabled={busy} onClick={() => editEntry(entry)} style={smallActionButton}>Edit</button><button type="button" disabled={busy} onClick={() => setPendingDeleteEntry(entry)} style={smallDangerButton}>Delete</button></div>}
+          </div>)}</div> : <p style={smallText}>No time has been recorded against this job yet.</p>}
+        </div>
+        {error && !formOpen && <p role="alert" style={{ ...smallText, color: "#FCA5A5" }}>{error}</p>}
+      </>}
+    </div>
+    {pendingDeleteEntry && <BizziBuddiConfirmDialog
+      title="Delete time entry?"
+      message={`Delete the ${new Date(pendingDeleteEntry.startedAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} time entry (${duration(Number(pendingDeleteEntry.durationSeconds || 0))})? This cannot be undone.`}
+      onCancel={() => setPendingDeleteEntry(null)}
+      onConfirm={confirmDeleteEntry}
+      busy={busy}
+    />}
+  </section>;
+}
+
+function ProductionPanel({ account, jobs, records, templates, timeEntries, initialJobId, onPlans, onSave, onBack, onCreateTemplate, onUpdateTemplate, onDeleteTemplate, onStartTimer, onStopTimer, onCreateTimeEntry, onUpdateTimeEntry, onDeleteTimeEntry }) {
   const available = hasBizzibuddiFeature(account?.plan, "production");
   const stages = ["Not started", "In production", "Quality check", "Ready", "Complete"];
   const [selectedJobId, setSelectedJobId] = useState(jobs[0]?.id || "");
@@ -5933,6 +6408,12 @@ function ProductionPanel({ account, jobs, records, templates, timeEntries, initi
   const [templateError, setTemplateError] = useState("");
   const [timerBusy, setTimerBusy] = useState(false);
   const [timerNow, setTimerNow] = useState(Date.now());
+  const [timeEntryBusy, setTimeEntryBusy] = useState(false);
+  const [timeEntryError, setTimeEntryError] = useState("");
+  const [manualTimeDate, setManualTimeDate] = useState(new Date().toISOString().slice(0, 10));
+  const [manualTimeHours, setManualTimeHours] = useState("");
+  const [manualTimeNotes, setManualTimeNotes] = useState("");
+  const [editingTimeEntry, setEditingTimeEntry] = useState(null);
   const productionEditorRef = useRef(null);
 
   function scrollToProductionEditor() {
@@ -6081,6 +6562,17 @@ function ProductionPanel({ account, jobs, records, templates, timeEntries, initi
       return sum + elapsed;
     }, 0);
 
+  const selectedJobTimeEntries = timeEntries.filter((entry) => entry.jobId === selectedJobId);
+  const selectedJobLabourValue = selectedJobTimeEntries.reduce((sum, entry) => {
+    if (entry.hourlyRate == null) return sum;
+    const seconds = entry.stoppedAt
+      ? Number(entry.durationSeconds || 0)
+      : Math.max(0, Math.round((timerNow - new Date(entry.startedAt).getTime()) / 1000));
+    return sum + (seconds / 3600) * Number(entry.hourlyRate);
+  }, 0);
+  const selectedJobUnvaluedEntries = selectedJobTimeEntries.filter((entry) => entry.hourlyRate == null).length;
+  const selectedJobEffectiveRate = selectedJob?.hourlyRate ?? account?.defaultHourlyRate ?? null;
+
 
   useEffect(() => {
     if (initialJobId && jobs.some((job) => String(job.id) === String(initialJobId))) {
@@ -6190,6 +6682,66 @@ function ProductionPanel({ account, jobs, records, templates, timeEntries, initi
       setError(requestError.message || "We could not mark production complete.");
     } finally {
       setQuickSavingJobId("");
+    }
+  }
+
+  function resetManualTimeEntryForm() {
+    setEditingTimeEntry(null);
+    setManualTimeDate(new Date().toISOString().slice(0, 10));
+    setManualTimeHours("");
+    setManualTimeNotes("");
+    setTimeEntryError("");
+  }
+
+  async function saveManualTimeEntry(event) {
+    event.preventDefault();
+    if (!selectedJobId) return;
+    setTimeEntryBusy(true);
+    setTimeEntryError("");
+    try {
+      const payload = {
+        jobId: selectedJobId,
+        date: manualTimeDate,
+        durationHours: Number(manualTimeHours),
+        notes: manualTimeNotes.trim(),
+      };
+      if (editingTimeEntry) {
+        await onUpdateTimeEntry(editingTimeEntry.id, payload);
+      } else {
+        await onCreateTimeEntry(payload);
+      }
+      resetManualTimeEntryForm();
+      setSuccessMessage(editingTimeEntry ? "Time entry updated." : "Manual time entry added.");
+    } catch (requestError) {
+      setTimeEntryError(requestError.message || "The time entry could not be saved.");
+    } finally {
+      setTimeEntryBusy(false);
+    }
+  }
+
+  function beginEditTimeEntry(entry) {
+    setEditingTimeEntry(entry);
+    setManualTimeDate(String(entry.startedAt || "").slice(0, 10));
+    setManualTimeHours((Number(entry.durationSeconds || 0) / 3600).toFixed(2));
+    setManualTimeNotes(entry.notes || "");
+    setTimeEntryError("");
+    window.requestAnimationFrame(() => {
+      document.getElementById("bizzibuddi-manual-time-entry")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  }
+
+  async function removeTimeEntry(entry) {
+    if (!window.confirm("Delete this completed time entry? This cannot be undone.")) return;
+    setTimeEntryBusy(true);
+    setTimeEntryError("");
+    try {
+      await onDeleteTimeEntry(entry.id);
+      if (editingTimeEntry?.id === entry.id) resetManualTimeEntryForm();
+      setSuccessMessage("Time entry deleted.");
+    } catch (requestError) {
+      setTimeEntryError(requestError.message || "The time entry could not be deleted.");
+    } finally {
+      setTimeEntryBusy(false);
     }
   }
 
@@ -6680,6 +7232,28 @@ function ProductionPanel({ account, jobs, records, templates, timeEntries, initi
             </button>
           ) : null}
         </div>
+        <div style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+          gap: 9,
+          marginTop: 16,
+        }}>
+          {[
+            ["Total hours", (selectedJobTimeSeconds / 3600).toFixed(2) + " hrs"],
+            ["Labour value", selectedJobUnvaluedEntries ? formatCurrency(selectedJobLabourValue) + " + unvalued" : formatCurrency(selectedJobLabourValue)],
+            ["Final job charge", formatCurrency(selectedJob?.price || 0)],
+          ].map(([label, value]) => (
+            <div key={label} style={{ padding: 12, borderRadius: 10, border: "1px solid " + BORDER, background: "rgba(255,255,255,.035)" }}>
+              <small style={smallText}>{label}</small>
+              <strong style={{ display: "block", marginTop: 5, fontSize: 18 }}>{value}</strong>
+            </div>
+          ))}
+        </div>
+        <p style={{ ...smallText, margin: "10px 0 0" }}>
+          {selectedJobEffectiveRate == null
+            ? "No hourly rate is set. Add a default rate in Business Profile or a job-specific rate. Earlier entries remain unvalued."
+            : "Current rate for new entries: " + formatCurrency(selectedJobEffectiveRate) + "/hr. Each entry keeps its original rate snapshot."}
+        </p>
       </div>
 
       <div style={{
@@ -7136,22 +7710,66 @@ function ProductionPanel({ account, jobs, records, templates, timeEntries, initi
                 {error && <div role="alert" style={{ ...messageStyle, marginTop: 16 }}>{error}</div>}
               </form>
 
-              {timeEntries.filter((entry) => entry.jobId === selectedJob.id && entry.stoppedAt).length > 0 && (
-                <div style={businessNote}>
-                  <small style={smallText}>RECENT TIME</small>
-                  <div style={{ display: "grid", gap: 7, marginTop: 8 }}>
-                    {timeEntries
-                      .filter((entry) => entry.jobId === selectedJob.id && entry.stoppedAt)
-                      .slice(0, 5)
-                      .map((entry) => (
-                        <div key={entry.id} style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", fontSize: 12 }}>
-                          <span style={{ color: MUTED }}>{formatProductionDateTime(entry.startedAt)}</span>
-                          <strong>{formatProductionDuration(entry.durationSeconds)}</strong>
-                        </div>
-                      ))}
+              <div style={{ ...businessNote, marginTop: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                  <div>
+                    <small style={smallText}>TIME ENTRIES</small>
+                    <p style={{ ...copyStyle, margin: "4px 0 0", fontSize: 12 }}>
+                      Add time manually or correct completed entries. Rates are snapshotted and historical entries without a rate stay unvalued.
+                    </p>
                   </div>
                 </div>
-              )}
+                <form id="bizzibuddi-manual-time-entry" onSubmit={saveManualTimeEntry} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 9, marginTop: 12 }}>
+                  <label style={{ ...fieldStyle, margin: 0 }}>
+                    Date
+                    <input type="date" required value={manualTimeDate} onChange={(event) => setManualTimeDate(event.target.value)} disabled={timeEntryBusy} style={inputStyle} />
+                  </label>
+                  <label style={{ ...fieldStyle, margin: 0 }}>
+                    Hours
+                    <input type="number" required min="0.01" max="1000" step="0.01" value={manualTimeHours} onChange={(event) => setManualTimeHours(event.target.value)} placeholder="e.g. 1.5" disabled={timeEntryBusy} style={inputStyle} />
+                  </label>
+                  <label style={{ ...fieldStyle, margin: 0, gridColumn: "1 / -1" }}>
+                    Notes
+                    <input value={manualTimeNotes} onChange={(event) => setManualTimeNotes(event.target.value)} maxLength={500} placeholder="What work was completed?" disabled={timeEntryBusy} style={inputStyle} />
+                  </label>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", gridColumn: "1 / -1" }}>
+                    <button type="submit" disabled={timeEntryBusy || !manualTimeDate || !(Number(manualTimeHours) > 0)} style={{ ...primaryButton, width: "auto", marginTop: 0 }}>
+                      {timeEntryBusy ? "Saving…" : editingTimeEntry ? "Save time changes" : "+ Add time entry"}
+                    </button>
+                    {editingTimeEntry && (
+                      <button type="button" onClick={resetManualTimeEntryForm} disabled={timeEntryBusy} style={{ ...secondaryButton, width: "auto", marginTop: 0 }}>
+                        Cancel edit
+                      </button>
+                    )}
+                  </div>
+                </form>
+                {timeEntryError && <p role="alert" style={{ color: "#FF9B9B", fontSize: 12 }}>{timeEntryError}</p>}
+                <div style={{ display: "grid", gap: 8, marginTop: 14 }}>
+                  {selectedJobTimeEntries.length === 0 ? (
+                    <p style={{ ...smallText, margin: 0 }}>No time entries recorded for this job yet.</p>
+                  ) : selectedJobTimeEntries.map((entry) => (
+                    <div key={entry.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "center", padding: 10, border: "1px solid " + BORDER, borderRadius: 9 }}>
+                      <div style={{ minWidth: 0 }}>
+                        <strong style={{ display: "block", fontSize: 12 }}>
+                          {formatProductionDate(entry.startedAt)} · {entry.stoppedAt ? formatProductionDuration(entry.durationSeconds) : "Timer running"}
+                        </strong>
+                        <small style={{ color: MUTED }}>
+                          {entry.hourlyRate == null
+                            ? "No rate recorded · not valued"
+                            : formatCurrency(entry.hourlyRate) + "/hr · " + formatCurrency(entry.labourValue || 0)}
+                          {entry.notes ? " · " + entry.notes : ""}
+                        </small>
+                      </div>
+                      {entry.stoppedAt && (
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <button type="button" onClick={() => beginEditTimeEntry(entry)} disabled={timeEntryBusy} style={textButton}>Edit</button>
+                          <button type="button" onClick={() => removeTimeEntry(entry)} disabled={timeEntryBusy} style={textButton}>Delete</button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
 
               {existing?.notes && (
                 <div style={businessNote}>
@@ -8262,17 +8880,25 @@ function ReportsPanel({ account, onPlans, onBack }) {
   );
 }
 
-function FinancePanel({ account, invoices, jobs, jobPayments, people, automationEvents, initialInvoiceId, initialExpenseId, onExpensesChange, onPlans, onAddInvoice, onUpdateInvoice, onDeleteInvoice, onIssueInvoice, onRecordPayment, onUpdatePayment, onDeletePayment, onRecordJobPayment, onUpdateJobPayment, onDeleteJobPayment, onMarkPaid, onBack }) {
+function FinancePanel({ account, invoices, jobs, jobPayments, people, automationEvents, timeEntries = [], initialInvoiceId, initialExpenseId, onExpensesChange, onPlans, onAddInvoice, onUpdateInvoice, onDeleteInvoice, onIssueInvoice, onRecordPayment, onUpdatePayment, onDeletePayment, onRecordJobPayment, onUpdateJobPayment, onDeleteJobPayment, onMarkPaid, onBack }) {
   const [showForm, setShowForm] = useState(false);
   const createInvoiceFormRef = useRef(null);
   const [editingInvoiceId, setEditingInvoiceId] = useState("");
-  const [editingInvoiceForm, setEditingInvoiceForm] = useState({ personId: "", amount: "", issueDate: "", dueDate: "", description: "" });
+  const [editingInvoiceForm, setEditingInvoiceForm] = useState({ personId: "", amount: "", issueDate: "", dueDate: "", description: "", lineItems: [] });
+  const [invoiceLineItems, setInvoiceLineItems] = useState([{ id: `invoice-line-${Date.now()}`, description: "", quantity: 1, rate: Number(account?.defaultHourlyRate) || 0, lineTotal: 0 }]);
+  const [success, setSuccess] = useState("");
   const [focusInvoiceId, setFocusInvoiceId] = useState("");
   const [pendingInvoiceRemoval, setPendingInvoiceRemoval] = useState(null);
   const [selectedInvoicePersonId, setSelectedInvoicePersonId] = useState("");
   const selectedInvoiceRef = useRef(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [quotes, setQuotes] = useState([]);
+  const [quotesLoading, setQuotesLoading] = useState(true);
+  const [quoteError, setQuoteError] = useState("");
+  const [quoteSaving, setQuoteSaving] = useState(false);
+  const [editingQuoteId, setEditingQuoteId] = useState("");
+  const [quoteForm, setQuoteForm] = useState(null);
   const [paymentsByInvoice, setPaymentsByInvoice] = useState({});
   const [paymentActivityByInvoice, setPaymentActivityByInvoice] = useState({});
   const [expandedPaymentActivity, setExpandedPaymentActivity] = useState({});
@@ -8339,10 +8965,182 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
   const [financeReportIncludeCategories, setFinanceReportIncludeCategories] = useState(true);
   const available = hasBizzibuddiFeature(account?.plan, "finance");
 
+  async function loadQuotes() {
+    setQuotesLoading(true);
+    setQuoteError("");
+    try {
+      const payload = await bizzibuddiAuthRequest("/api/bizzibuddi/auth/quotes", { cache: "no-store" });
+      setQuotes(Array.isArray(payload?.quotes) ? payload.quotes : []);
+    } catch (requestError) {
+      setQuoteError(requestError.message || "Quotes could not be loaded.");
+    } finally {
+      setQuotesLoading(false);
+    }
+  }
+
+  useEffect(() => { loadQuotes(); }, []);
+
+  function startNewQuote() {
+    setQuoteError("");
+    setEditingQuoteId("");
+    setQuoteForm({
+      number: `Q-${new Date().getFullYear()}-${String(Date.now()).slice(-5)}`,
+      issueDate: getAccountLocalDateKey(),
+      validUntil: "",
+      expiryMode: "days",
+      expiryDays: 14,
+      showQuantity: false,
+      showRate: false,
+      status: "Draft",
+      personId: "",
+      jobId: "",
+      description: "",
+      notes: "",
+      lineItems: [{ id: `line-${Date.now()}`, description: "", quantity: 1, rate: Number(account?.defaultHourlyRate) || 0, lineTotal: 0 }],
+      total: 0,
+      amount: 0,
+    });
+    window.setTimeout(() => document.getElementById("finance-quotes")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  }
+
+  function startEditQuote(quote) {
+    setQuoteError("");
+    setEditingQuoteId(quote.id);
+    setQuoteForm({
+      ...quote,
+      expiryMode: quote.expiryMode || (quote.validUntil ? "manual" : "none"),
+      expiryDays: Number(quote.expiryDays ?? 14),
+      showQuantity: Boolean(quote.showQuantity),
+      showRate: Boolean(quote.showRate),
+      personId: quote.personId || quote.clientId || "",
+      jobId: quote.jobId || "",
+      description: quote.description || "",
+      notes: quote.notes || "",
+      lineItems: Array.isArray(quote.lineItems) && quote.lineItems.length
+        ? quote.lineItems.map((item, index) => ({ ...item, id: item.id || `line-${index}`, description: item.description || "", quantity: Number(item.quantity) || 1, rate: Number(item.rate) || 0, lineTotal: Number(item.lineTotal ?? (Number(item.quantity || 0) * Number(item.rate || 0))) }))
+        : [{ id: `line-${Date.now()}`, description: quote.description || "", quantity: 1, rate: Number(quote.total || 0), lineTotal: Number(quote.total || 0) }],
+    });
+    window.setTimeout(() => document.getElementById("finance-quotes")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  }
+
+  function updateQuoteLine(index, field, value) {
+    setQuoteForm((current) => {
+      if (!current) return current;
+      const lineItems = current.lineItems.map((item, itemIndex) => {
+        if (itemIndex !== index) return item;
+        const updated = { ...item, [field]: value };
+        if (field === "quantity" || field === "rate") {
+          updated.lineTotal = Math.round((Number(updated.quantity || 0) * Number(updated.rate || 0)) * 100) / 100;
+        }
+        return updated;
+      });
+      const total = Math.round(lineItems.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.rate || 0), 0) * 100) / 100;
+      return { ...current, lineItems, total, amount: total };
+    });
+  }
+
+  function importProductionTimeEntry(entry) {
+    if (!quoteForm || !entry?.id || !quoteForm.jobId) return;
+    const durationSeconds = Number(entry.durationSeconds);
+    const savedRate = entry.hourlyRate;
+    if (!entry.stoppedAt || !Number.isFinite(durationSeconds) || durationSeconds <= 0 ||
+        savedRate === null || savedRate === undefined || savedRate === "" ||
+        !Number.isFinite(Number(savedRate)) || Number(savedRate) < 0) return;
+
+    setQuoteForm((current) => {
+      if (!current || current.lineItems.some((item) => String(item.timeEntryId || "") === String(entry.id))) return current;
+      const hours = Math.round((durationSeconds / 3600) * 100) / 100;
+      if (hours <= 0) return current;
+      const dateLabel = entry.startedAt
+        ? new Date(entry.startedAt).toLocaleDateString("en-AU")
+        : "Undated";
+      const detail = String(entry.notes || "").trim();
+      const description = [`Recorded labour — ${dateLabel}`, detail].filter(Boolean).join(" · ");
+      const rate = Number(savedRate);
+      const lineItems = [
+        ...current.lineItems,
+        {
+          id: `time-${entry.id}`,
+          timeEntryId: entry.id,
+          sourceType: "production-time",
+          description,
+          quantity: hours,
+          rate,
+          lineTotal: Math.round(hours * rate * 100) / 100,
+        },
+      ];
+      const total = Math.round(lineItems.reduce((sum, item) =>
+        sum + Number(item.quantity || 0) * Number(item.rate || 0), 0) * 100) / 100;
+      return { ...current, lineItems, total, amount: total };
+    });
+  }
+
+  async function saveQuote(event) {
+    event.preventDefault();
+    if (!quoteForm || quoteSaving) return;
+    const total = Math.round(quoteForm.lineItems.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.rate || 0), 0) * 100) / 100;
+    const payload = { ...quoteForm, total, amount: total, lineItems: quoteForm.lineItems.map(({ id, ...item }) => item) };
+    if (!payload.number?.trim() || !payload.issueDate || !payload.personId) {
+      setQuoteError("Please enter a quote number, issue date and client.");
+      return;
+    }
+    setQuoteSaving(true);
+    setQuoteError("");
+    try {
+      const result = await bizzibuddiAuthRequest(
+        editingQuoteId ? `/api/bizzibuddi/auth/quotes/${encodeURIComponent(editingQuoteId)}` : "/api/bizzibuddi/auth/quotes",
+        { method: editingQuoteId ? "PUT" : "POST", body: JSON.stringify({ quote: payload }) }
+      );
+      setQuotes((current) => editingQuoteId
+        ? current.map((item) => item.id === editingQuoteId ? result.quote : item)
+        : [result.quote, ...current]);
+      setQuoteForm(null);
+      setEditingQuoteId("");
+    } catch (requestError) {
+      setQuoteError(requestError.message || "The quote could not be saved.");
+    } finally {
+      setQuoteSaving(false);
+    }
+  }
+
+  async function removeQuote(quote) {
+    if (!window.confirm(`Delete quote ${quote.number || "this quote"}? This cannot be undone.`)) return;
+    setQuoteSaving(true);
+    setQuoteError("");
+    try {
+      await bizzibuddiAuthRequest(`/api/bizzibuddi/auth/quotes/${encodeURIComponent(quote.id)}`, { method: "DELETE" });
+      setQuotes((current) => current.filter((item) => item.id !== quote.id));
+      if (editingQuoteId === quote.id) { setQuoteForm(null); setEditingQuoteId(""); }
+    } catch (requestError) {
+      setQuoteError(requestError.message || "The quote could not be deleted.");
+    } finally {
+      setQuoteSaving(false);
+    }
+  }
+
+  function updateInvoiceLine(items, index, field, value) {
+    return items.map((item, itemIndex) => {
+      if (itemIndex !== index) return item;
+      const updated = { ...item, [field]: value };
+      if (field === "quantity" || field === "rate") {
+        updated.lineTotal = Math.round(Number(updated.quantity || 0) * Number(updated.rate || 0) * 100) / 100;
+      }
+      return updated;
+    });
+  }
+
+  function invoiceLinesTotal(items) {
+    return Math.round(items.reduce((sum, item) => sum + (Number(item.quantity || 0) * Number(item.rate || 0)), 0) * 100) / 100;
+  }
+
   function startEditInvoice(invoice) {
     setError("");
+    setSuccess("");
     setEditingInvoiceId(invoice.id);
-    setEditingInvoiceForm({ personId: invoice.personId || "", amount: String(invoice.amount ?? ""), issueDate: invoice.issueDate || "", dueDate: invoice.dueDate || "", description: invoice.description || "" });
+    const existingLines = Array.isArray(invoice.lineItems) && invoice.lineItems.length
+      ? invoice.lineItems.map((item, index) => ({ id: item.id || `invoice-edit-${index}`, description: item.description || "", quantity: Number(item.quantity) || 1, rate: Number(item.rate) || 0, lineTotal: Number(item.lineTotal ?? (Number(item.quantity || 1) * Number(item.rate || 0))) }))
+      : [{ id: `legacy-${invoice.id}`, description: invoice.description || "", quantity: 1, rate: Number(invoice.amount || 0), lineTotal: Number(invoice.amount || 0) }];
+    setEditingInvoiceForm({ personId: invoice.personId || "", jobId: invoice.jobId || "", notes: invoice.notes || "", amount: String(invoice.amount ?? ""), issueDate: invoice.issueDate || "", dueDate: invoice.dueDate || "", paymentTermsMode: invoice.paymentTermsMode || (invoice.dueDate ? "manual" : "none"), paymentTermsDays: Number(invoice.paymentTermsDays ?? 7), showQuantity: Boolean(invoice.showQuantity), showRate: Boolean(invoice.showRate), description: invoice.description || "", lineItems: existingLines });
     window.setTimeout(() => document.getElementById("invoice-edit-form-" + invoice.id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
   }
 
@@ -8356,7 +9154,18 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
     setError("");
     setSaving(true);
     try {
-      const updated = await onUpdateInvoice(invoice.id, { ...editingInvoiceForm, amount: Number(editingInvoiceForm.amount) });
+      const lineItems = editingInvoiceForm.lineItems.map(({ id, ...item }) => ({ description: String(item.description || "").trim(), quantity: Number(item.quantity), rate: Number(item.rate), lineTotal: Math.round(Number(item.quantity) * Number(item.rate) * 100) / 100 }));
+      if (!lineItems.length || lineItems.some((item) => !item.description || !Number.isFinite(item.quantity) || item.quantity <= 0 || !Number.isFinite(item.rate) || item.rate < 0)) {
+        setError("Each invoice item needs a description, a quantity greater than zero and a valid rate.");
+        return;
+      }
+      const total = invoiceLinesTotal(lineItems);
+      if (total < Number(invoice.amountPaid || 0)) {
+        setError("The invoice total cannot be lower than payments already recorded.");
+        return;
+      }
+      const updated = await onUpdateInvoice(invoice.id, { ...invoice, ...editingInvoiceForm, personId: editingInvoiceForm.personId || invoice.personId, jobId: editingInvoiceForm.jobId || invoice.jobId || "", notes: editingInvoiceForm.notes ?? invoice.notes ?? "", amount: total, description: lineItems.map((item) => item.description).join(", "), lineItems });
+      setSuccess("Invoice changes saved successfully.");
       setEditingInvoiceId("");
       setFocusInvoiceId(updated.id);
       window.setTimeout(() => document.getElementById("invoice-card-" + updated.id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
@@ -8445,6 +9254,8 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
 
   function startCreateInvoice() {
     setError("");
+    setSuccess("");
+    setInvoiceLineItems([{ id: `invoice-line-${Date.now()}`, description: "", quantity: 1, rate: Number(account?.defaultHourlyRate) || 0, lineTotal: 0 }]);
     setShowForm(true);
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
@@ -8461,12 +9272,20 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
   async function handleSubmit(event) {
     event.preventDefault();
     setError("");
+    setSuccess("");
     setSaving(true);
 
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const personId = String(form.get("personId") || "");
-    const amount = Number(form.get("amount") || 0);
+    const lineItems = invoiceLineItems.map(({ id, ...item }) => ({ description: String(item.description || "").trim(), quantity: Number(item.quantity), rate: Number(item.rate), lineTotal: Math.round(Number(item.quantity) * Number(item.rate) * 100) / 100 }));
+    const invalidLines = !lineItems.length || lineItems.some((item) => !item.description || !Number.isFinite(item.quantity) || item.quantity <= 0 || !Number.isFinite(item.rate) || item.rate < 0);
+    if (invalidLines) {
+      setError("Each invoice item needs a description, a quantity greater than zero and a valid rate.");
+      setSaving(false);
+      return;
+    }
+    const amount = invoiceLinesTotal(lineItems);
 
     try {
       const submitter = event.nativeEvent?.submitter;
@@ -8474,17 +9293,25 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
 
       const createdInvoice = await onAddInvoice({
         personId,
-        amount: Number.isFinite(amount) ? amount : 0,
+        amount,
+        lineItems,
+        description: lineItems.map((item) => item.description).join(", "),
         issueDate: String(form.get("issueDate") || ""),
         dueDate: String(form.get("dueDate") || ""),
-        description: String(form.get("description") || "").trim(),
+        paymentTermsMode: String(form.get("paymentTermsMode") || "days"),
+        paymentTermsDays: Number(form.get("paymentTermsDays") || 7),
+        showQuantity: form.get("showQuantity") === "on",
+        showRate: form.get("showRate") === "on",
         jobId: String(form.get("jobId") || "").trim(),
         notes: String(form.get("notes") || "").trim(),
         status,
       });
 
       if (createdInvoice?.id) setFocusInvoiceId(createdInvoice.id);
+      setSuccess(status === "Draft" ? "Draft invoice saved successfully." : "Invoice saved and issued successfully.");
       formElement.reset();
+      setSelectedInvoicePersonId("");
+      setInvoiceLineItems([{ id: `invoice-line-${Date.now()}`, description: "", quantity: 1, rate: Number(account?.defaultHourlyRate) || 0, lineTotal: 0 }]);
       setShowForm(false);
     } catch (requestError) {
       setError(requestError.message || "We could not save this invoice.");
@@ -9003,7 +9830,51 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
     }
   }
 
+  function printQuoteDocument(quote) {
+    const showQuantity = Boolean(quote?.showQuantity);
+    const showRate = Boolean(quote?.showRate);
+    const printWindow = window.open("", "_blank", "width=900,height=750");
+    if (!printWindow) {
+      setQuoteError("Please allow pop-ups to print or save a quote as a PDF.");
+      return;
+    }
+    const escapeHtml = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+    const client = people.find((person) => String(person.id) === String(quote.personId || quote.clientId)) || null;
+    const job = jobs.find((item) => String(item.id) === String(quote.jobId)) || null;
+    const business = quote.businessDetails || {};
+    const businessName = business.name || account?.business || "Your business";
+    const businessContact = [
+      business.address ?? account?.businessAddress,
+      business.phone ?? account?.businessPhone,
+      business.email ?? account?.businessEmail,
+      business.website ?? account?.businessWebsite,
+      business.taxRegistered && business.taxRegistrationNumber
+        ? `${business.taxLabel || "Tax"} registration: ${business.taxRegistrationNumber}`
+        : "",
+    ].filter(Boolean).join("\n");
+    const logoUrl = business.logoDataUrl || "";
+    const clientName = client?.name || quote.personName || quote.clientName || "Client";
+    const lineItems = Array.isArray(quote.lineItems) && quote.lineItems.length
+      ? quote.lineItems
+      : [{ description: quote.description || "Services supplied", quantity: 1, rate: Number(quote.total ?? quote.amount) || 0, lineTotal: Number(quote.total ?? quote.amount) || 0 }];
+    const calculatedTotal = lineItems.reduce((sum, item) => sum + (Number(item.quantity || 0) * Number(item.rate || 0)), 0);
+    const total = Number.isFinite(Number(quote.total ?? quote.amount)) && Number(quote.total ?? quote.amount) > 0 ? Number(quote.total ?? quote.amount) : calculatedTotal;
+    const rows = lineItems.map((item) => {
+      const quantity = Number(item.quantity) || 0;
+      const rate = Number(item.rate) || 0;
+      const lineTotal = Math.round(quantity * rate * 100) / 100;
+      return `<tr><td>${escapeHtml(item.description || "Item")}</td>${showQuantity ? `<td class="number">${escapeHtml(quantity.toLocaleString("en-AU", { maximumFractionDigits: 2 }))}</td>` : ""}${showRate ? `<td class="number">${escapeHtml(formatCurrency(rate))}</td>` : ""}<td class="number">${escapeHtml(formatCurrency(lineTotal))}</td></tr>`;
+    }).join("");
+    const payment = quote.paymentDetails || {};
+    const hasPaymentDetails = Boolean(payment.acceptedPaymentMethods?.length || payment.bankAccountName || payment.bsb || payment.accountNumber || payment.payId || payment.instructions);
+    const paymentBlock = hasPaymentDetails ? `<section class="notes"><div class="label">PAYMENT DETAILS</div>${payment.acceptedPaymentMethods?.length ? `<div>Accepted: ${escapeHtml(payment.acceptedPaymentMethods.join(", "))}</div>` : ""}${payment.bankAccountName ? `<div>Account name: ${escapeHtml(payment.bankAccountName)}</div>` : ""}${payment.bsb ? `<div>BSB: ${escapeHtml(payment.bsb)}</div>` : ""}${payment.accountNumber ? `<div>Account number: ${escapeHtml(payment.accountNumber)}</div>` : ""}${payment.payId ? `<div>PayID: ${escapeHtml(payment.payId)}</div>` : ""}${payment.instructions ? `<p>${escapeHtml(payment.instructions)}</p>` : ""}</section>` : "";
+    printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Quote ${escapeHtml(quote.number || "")}</title><style>@page{size:A4;margin:18mm}*{box-sizing:border-box}body{font:13px/1.5 Arial,Helvetica,sans-serif;color:#182534;margin:0}.top{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;border-bottom:3px solid #2563eb;padding-bottom:18px}.brand{display:flex;align-items:center;gap:14px;min-width:0}.logo{width:104px;height:76px;object-fit:contain}.business{font-size:20px;font-weight:700}.details{color:#526575;font-size:12px;margin-top:4px;white-space:pre-line}.heading{text-align:right}.heading h1{font-size:28px;margin:0 0 4px}.muted{color:#617181}.grid{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin:30px 0}.label{font-size:10px;font-weight:700;letter-spacing:.1em;color:#607080;margin-bottom:7px}.client{font-size:16px;font-weight:700}.meta{text-align:right}.meta div{margin:3px 0}.intro{margin:22px 0;color:#344454;white-space:pre-line}.items{width:100%;border-collapse:collapse;margin-top:18px}.items th,.items td{padding:10px 8px;border-bottom:1px solid #dbe3ea;text-align:left;vertical-align:top}.items th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#607080;background:#f2f5f8}.items .number{text-align:right;white-space:nowrap}.totals{width:280px;margin:20px 0 0 auto}.totals div{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #e2e8ee}.totals .grand{font-size:18px;font-weight:700;border-bottom:2px solid #182534}.notes{margin-top:28px;color:#526575;white-space:pre-line}.footer{position:fixed;bottom:0;left:0;right:0;border-top:1px solid #e2e8ee;padding-top:9px;font-size:10px;color:#617181;text-align:center}tr{break-inside:avoid;page-break-inside:avoid}@media print{.footer{position:fixed}}</style></head><body><header class="top"><div class="brand"><img class="logo" src="${escapeHtml(logoUrl)}" alt="Business logo" onerror="this.style.display='none'"><div><div class="business">${escapeHtml(businessName)}</div><div class="details">${escapeHtml(businessContact)}</div></div></div><div class="heading"><h1>QUOTE</h1><strong>${escapeHtml(quote.number || "Draft quote")}</strong><div class="muted">${escapeHtml(quote.status || "Draft")}</div></div></header><section class="grid"><div><div class="label">PREPARED FOR</div><div class="client">${escapeHtml(clientName)}</div><div class="details">${escapeHtml([client?.phone,client?.email].filter(Boolean).join("\n"))}</div></div><div class="meta"><div><span class="muted">Issue date </span><strong>${escapeHtml(formatInvoiceDate(quote.issueDate))}</strong></div><div><span class="muted">Valid until </span><strong>${escapeHtml(quote.expiryMode === "none" || (!quote.validUntil && quote.expiryMode !== "days") ? "No expiry" : quote.validUntil ? formatInvoiceDate(quote.validUntil) : "Not specified")}</strong></div>${job ? `<div><span class="muted">Job </span><strong>${escapeHtml(job.title || job.name || "")}</strong></div>` : ""}</div></section>${quote.description ? `<section class="intro">${escapeHtml(quote.description)}</section>` : ""}<table class="items"><thead><tr><th>Description</th>${showQuantity ? `<th class="number">Qty</th>` : ""}${showRate ? `<th class="number">Rate</th>` : ""}<th class="number">Amount</th></tr></thead><tbody>${rows}</tbody></table><section class="totals"><div class="grand"><span>Quote total</span><strong>${escapeHtml(formatCurrency(total))}</strong></div></section>${quote.notes ? `<section class="notes"><div class="label">NOTES</div>${escapeHtml(quote.notes)}</section>` : ""}${paymentBlock}<footer class="footer">${escapeHtml(businessName)} · Prepared with BizziBuddi</footer><script>window.onload=()=>window.print()</script></body></html>`);
+    printWindow.document.close();
+  }
+
   function printInvoiceDocument(invoice) {
+    const showQuantity = Boolean(invoice?.showQuantity);
+    const showRate = Boolean(invoice?.showRate);
     const printWindow = window.open("", "_blank", "width=900,height=750");
     if (!printWindow) {
       setError("Please allow pop-ups to print or save an invoice as a PDF.");
@@ -9012,13 +9883,35 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
     const escapeHtml = (value) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
     const client = people.find((person) => String(person.id) === String(invoice.personId || invoice.clientId)) || null;
     const job = jobs.find((item) => String(item.id) === String(invoice.jobId)) || null;
-    const businessName = account?.business || "Your business";
+    const business = invoice.businessDetails || {};
+    const businessName = business.name || account?.business || "Your business";
+    const businessContact = [
+      business.address ?? account?.businessAddress,
+      business.phone ?? account?.businessPhone,
+      business.email ?? account?.businessEmail,
+      business.website ?? account?.businessWebsite,
+      business.taxRegistered && business.taxRegistrationNumber
+        ? `${business.taxLabel || "Tax"} registration: ${business.taxRegistrationNumber}`
+        : "",
+    ].filter(Boolean).join("\n");
     const clientName = client?.name || invoice.personName || invoice.clientName || "Client";
-    const amount = Number(invoice.amount || 0);
+    const invoiceLines = Array.isArray(invoice.lineItems) && invoice.lineItems.length
+      ? invoice.lineItems
+      : [{ description: invoice.description || "Services supplied", quantity: 1, rate: Number(invoice.amount || 0) }];
+    const invoiceRows = invoiceLines.map((item) => {
+      const quantity = Number(item.quantity) || 0;
+      const rate = Number(item.rate) || 0;
+      const lineTotal = Math.round(quantity * rate * 100) / 100;
+      return `<tr><td>${escapeHtml(item.description || "Item")}</td>${showQuantity ? `<td class="number">${escapeHtml(quantity.toLocaleString("en-AU", { maximumFractionDigits: 2 }))}</td>` : ""}${showRate ? `<td class="number">${escapeHtml(formatCurrency(rate))}</td>` : ""}<td class="number">${escapeHtml(formatCurrency(lineTotal))}</td></tr>`;
+    }).join("");
+    const amount = Number(invoice.amount || invoiceLines.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.rate || 0), 0));
     const paid = Number(invoice.amountPaid || 0);
     const balance = Math.max(0, Number(invoice.balance ?? amount - paid));
-    const logoUrl = `/api/bizzibuddi/auth/business-logo?print=${Date.now()}`;
-    printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Invoice ${escapeHtml(invoice.number || "")}</title><style>@page{size:A4;margin:18mm}*{box-sizing:border-box}body{font:14px/1.5 Arial,sans-serif;color:#182534;margin:0}.top{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;border-bottom:3px solid #2563eb;padding-bottom:18px}.brand{display:flex;align-items:center;gap:14px;min-width:0}.logo{width:104px;height:76px;object-fit:contain}.business{font-size:20px;font-weight:700}.details{color:#526575;font-size:12px;margin-top:4px;white-space:pre-line}.product{font-size:10px;color:#526575;margin-top:9px;letter-spacing:.04em}.heading{text-align:right}.heading h1{font-size:28px;margin:0 0 4px}.muted{color:#617181}.grid{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin:30px 0}.label{font-size:10px;font-weight:700;letter-spacing:.1em;color:#607080;margin-bottom:7px}.client{font-size:16px;font-weight:700}.meta{text-align:right}.meta div{margin:3px 0}.desc{margin:30px 0 12px;padding:16px;border:1px solid #dbe3ea;border-radius:6px}.totals{width:280px;margin:20px 0 0 auto}.totals div{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #e2e8ee}.totals .balance{font-size:17px;font-weight:700;border-bottom:2px solid #182534}.notes{margin-top:30px;color:#526575}.footer{position:fixed;bottom:0;left:0;right:0;border-top:1px solid #e2e8ee;padding-top:9px;font-size:10px;color:#617181;text-align:center}@media print{.footer{position:fixed}}</style></head><body><header class="top"><div class="brand">${`<img class="logo" src="${logoUrl}" alt="Business logo" onerror="this.style.display='none'">`}<div><div class="business">${escapeHtml(businessName)}</div><div class="details">${escapeHtml([account?.businessAddress, account?.businessPhone, account?.businessEmail, account?.businessWebsite].filter(Boolean).join("\n"))}</div></div></div><div class="heading"><h1>INVOICE</h1><strong>${escapeHtml(invoice.number || "Draft invoice")}</strong><div class="muted">${escapeHtml(invoice.status || "Draft")}</div></div></header><section class="grid"><div><div class="label">BILL TO</div><div class="client">${escapeHtml(clientName)}</div><div class="details">${escapeHtml([client?.phone, client?.email].filter(Boolean).join("\n"))}</div></div><div class="meta"><div><span class="muted">Issue date </span><strong>${escapeHtml(formatInvoiceDate(invoice.issueDate))}</strong></div><div><span class="muted">Due date </span><strong>${escapeHtml(formatInvoiceDate(invoice.dueDate))}</strong></div>${job ? `<div><span class="muted">Job </span><strong>${escapeHtml(job.title || job.name || "")}</strong></div>` : ""}</div></section><section class="desc"><div class="label">DESCRIPTION</div>${escapeHtml(invoice.description || "Services supplied")}</section>${invoice.notes ? `<section class="notes"><div class="label">NOTES</div>${escapeHtml(invoice.notes)}</section>` : ""}<section class="totals"><div><span>Total</span><strong>${escapeHtml(formatCurrency(amount))}</strong></div><div><span>Paid</span><strong>${escapeHtml(formatCurrency(paid))}</strong></div><div class="balance"><span>Balance owing</span><strong>${escapeHtml(formatCurrency(balance))}</strong></div></section><footer class="footer">Powered by BizziBuddi · Business management, simplified.</footer><script>window.onload=()=>window.print()</script></body></html>`);
+    const logoUrl = business.logoDataUrl || "";
+    const payment = invoice.paymentDetails || {};
+    const hasPaymentDetails = Boolean(payment.acceptedPaymentMethods?.length || payment.bankAccountName || payment.bsb || payment.accountNumber || payment.payId || payment.instructions);
+    const paymentBlock = hasPaymentDetails ? `<section class="notes"><div class="label">PAYMENT DETAILS</div>${payment.acceptedPaymentMethods?.length ? `<div>Accepted: ${escapeHtml(payment.acceptedPaymentMethods.join(", "))}</div>` : ""}${payment.bankAccountName ? `<div>Account name: ${escapeHtml(payment.bankAccountName)}</div>` : ""}${payment.bsb ? `<div>BSB: ${escapeHtml(payment.bsb)}</div>` : ""}${payment.accountNumber ? `<div>Account number: ${escapeHtml(payment.accountNumber)}</div>` : ""}${payment.payId ? `<div>PayID: ${escapeHtml(payment.payId)}</div>` : ""}${payment.instructions ? `<p>${escapeHtml(payment.instructions)}</p>` : ""}</section>` : "";
+    printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Invoice ${escapeHtml(invoice.number || "")}</title><style>@page{size:A4;margin:18mm}*{box-sizing:border-box}body{font:14px/1.5 Arial,sans-serif;color:#182534;margin:0}.top{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;border-bottom:3px solid #2563eb;padding-bottom:18px}.brand{display:flex;align-items:center;gap:14px;min-width:0}.logo{width:104px;height:76px;object-fit:contain}.business{font-size:20px;font-weight:700}.details{color:#526575;font-size:12px;margin-top:4px;white-space:pre-line}.product{font-size:10px;color:#526575;margin-top:9px;letter-spacing:.04em}.heading{text-align:right}.heading h1{font-size:28px;margin:0 0 4px}.muted{color:#617181}.grid{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin:30px 0}.label{font-size:10px;font-weight:700;letter-spacing:.1em;color:#607080;margin-bottom:7px}.client{font-size:16px;font-weight:700}.meta{text-align:right}.meta div{margin:3px 0}.items{width:100%;border-collapse:collapse;margin-top:28px}.items th,.items td{padding:10px 8px;border-bottom:1px solid #dbe3ea;text-align:left;vertical-align:top}.items th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#607080;background:#f2f5f8}.items .number{text-align:right;white-space:nowrap}.totals{width:280px;margin:20px 0 0 auto}.totals div{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #e2e8ee}.totals .balance{font-size:17px;font-weight:700;border-bottom:2px solid #182534}.notes{margin-top:30px;color:#526575}.footer{position:fixed;bottom:0;left:0;right:0;border-top:1px solid #e2e8ee;padding-top:9px;font-size:10px;color:#617181;text-align:center}@media print{.footer{position:fixed}}</style></head><body><header class="top"><div class="brand">${`<img class="logo" src="${escapeHtml(logoUrl)}" alt="Business logo" onerror="this.style.display='none'">`}<div><div class="business">${escapeHtml(businessName)}</div><div class="details">${escapeHtml(businessContact)}</div></div></div><div class="heading"><h1>INVOICE</h1><strong>${escapeHtml(invoice.number || "Draft invoice")}</strong><div class="muted">${escapeHtml(invoice.status || "Draft")}</div></div></header><section class="grid"><div><div class="label">BILL TO</div><div class="client">${escapeHtml(clientName)}</div><div class="details">${escapeHtml([client?.phone, client?.email].filter(Boolean).join("\n"))}</div></div><div class="meta"><div><span class="muted">Issue date </span><strong>${escapeHtml(formatInvoiceDate(invoice.issueDate))}</strong></div><div><span class="muted">Due date </span><strong>${escapeHtml(invoice.dueDate ? formatInvoiceDate(invoice.dueDate) : "No due date")}</strong></div>${job ? `<div><span class="muted">Job </span><strong>${escapeHtml(job.title || job.name || "")}</strong></div>` : ""}</div></section><table class="items"><thead><tr><th>Description</th>${showQuantity ? `<th class="number">Qty</th>` : ""}${showRate ? `<th class="number">Rate</th>` : ""}<th class="number">Amount</th></tr></thead><tbody>${invoiceRows}</tbody></table>${invoice.notes ? `<section class="notes"><div class="label">NOTES</div>${escapeHtml(invoice.notes)}</section>` : ""}${paymentBlock}<section class="totals">${invoice.subtotal != null ? `<div><span>Subtotal</span><strong>${escapeHtml(formatCurrency(invoice.subtotal))}</strong></div>` : ""}${Number(invoice.taxAmount || 0) > 0 ? `<div><span>${escapeHtml(invoice.taxLabel || "Tax")} (${escapeHtml(invoice.taxRate || 0)}%)</span><strong>${escapeHtml(formatCurrency(invoice.taxAmount))}</strong></div>` : ""}<div><span>Total</span><strong>${escapeHtml(formatCurrency(amount))}</strong></div><div><span>Paid</span><strong>${escapeHtml(formatCurrency(paid))}</strong></div><div class="balance"><span>Balance owing</span><strong>${escapeHtml(formatCurrency(balance))}</strong></div></section><footer class="footer">Powered by BizziBuddi · Business management, simplified.</footer><script>window.onload=()=>window.print()</script></body></html>`);
     printWindow.document.close();
   }
 
@@ -9397,83 +10290,8 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
       <h2 style={sectionHeading}>Your finances.</h2>
       <p style={copyStyle}>Manage invoices, record payments against jobs and keep track of money received. Your financial records are stored with your BizziBuddi account.</p>
     </div>
-    {showForm ? (
-        <form ref={createInvoiceFormRef} onSubmit={handleSubmit} style={{ ...personForm, scrollMarginTop: 124 }}>
-          <strong style={{ fontSize: 18 }}>Create an invoice</strong>
-
-          <label style={fieldStyle}>
-            Client
-            <select required name="personId" value={selectedInvoicePersonId} onChange={(event) => setSelectedInvoicePersonId(event.target.value)} style={inputStyle}>
-              <option value="" disabled>Select a person</option>
-              {people.map((person) => (
-                <option key={person.id} value={person.id}>{person.name}</option>
-              ))}
-              {people.length === 0 && <option value="" disabled>Add a person first</option>}
-            </select>
-          </label>
-
-          <label style={fieldStyle}>
-            Description
-            <input name="description" type="text" maxLength={200} placeholder="e.g. Wedding dress alterations" style={inputStyle} />
-          </label>
-          <label style={fieldStyle}>
-            Related job (optional)
-            <select name="jobId" defaultValue="" style={inputStyle}>
-              <option value="">No job linked</option>
-              {jobs.filter((job) => !selectedInvoicePersonId || job.personId === selectedInvoicePersonId).map((job) => (
-                <option key={job.id} value={job.id}>{job.title || "Untitled job"}</option>
-              ))}
-            </select>
-          </label>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
-            <Field name="amount" label="Amount" type="number" placeholder="0.00" required />
-            <Field name="issueDate" label="Issue date" type="date" required />
-            <Field name="dueDate" label="Due date" type="date" required />
-          </div>
-          <label style={fieldStyle}>
-            Notes (optional)
-            <textarea name="notes" rows={3} maxLength={1000} placeholder="Additional information for your records" style={{ ...inputStyle, padding: "12px 15px", minHeight: 88, resize: "vertical" }} />
-          </label>
-
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 20 }}>
-            <button
-              type="submit"
-              name="invoiceAction"
-              value="Draft"
-              disabled={people.length === 0 || saving}
-              style={{ ...secondaryButton, width: "auto", minHeight: 42, marginTop: 0, opacity: people.length === 0 || saving ? 0.5 : 1 }}
-            >
-              {saving ? "Saving…" : "Save draft"}
-            </button>
-            <button
-              type="submit"
-              name="invoiceAction"
-              value="Issued"
-              disabled={people.length === 0 || saving}
-              style={{ ...primaryButton, width: "auto", minHeight: 42, marginTop: 0, opacity: people.length === 0 || saving ? 0.5 : 1 }}
-            >
-              {saving ? "Saving…" : "Save & issue"}
-            </button>
-            <button
-              type="button"
-              onClick={() => { setError(""); setShowForm(false); }}
-              disabled={saving}
-              style={{ ...secondaryButton, width: "auto", marginTop: 0 }}
-            >
-              Cancel
-            </button>
-          </div>
-
-          {people.length === 0 && <p style={{ ...smallText, marginBottom: 0 }}>Add a person first, then you can create an invoice for them.</p>}
-        </form>
-    ) : (
-      <div style={{ marginTop: 18 }}>
-        <button type="button" onClick={startCreateInvoice} style={{ ...primaryButton, maxWidth: 260, marginTop: 0 }}>
-          + Create an invoice
-        </button>
-      </div>
-    )}
-
+    {success && <p role="status" style={{ margin: "16px 0 0", padding: "11px 14px", border: "1px solid rgba(60,200,140,.45)", borderRadius: 9, background: "rgba(60,200,140,.10)", color: "#9BE7C0", fontWeight: 700 }}>{success}</p>}
+    {error && <p role="alert" style={{ margin: "12px 0", color: "#FFB0B0", fontSize: 13 }}>{error}</p>}
     <div style={financeSummary}>
       <div>
         <small style={smallText}>OUTSTANDING</small>
@@ -10593,6 +11411,118 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
     </section>
 
     <section
+      id="finance-quotes"
+      aria-labelledby="finance-quotes-heading"
+      style={{ marginTop: 24, paddingBottom: 24, scrollMarginTop: 124 }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
+        <div>
+          <p style={{ ...smallText, margin: 0, letterSpacing: 1 }}>FINANCE</p>
+          <h3 id="finance-quotes-heading" style={{ margin: "5px 0 0", color: TEXT, fontSize: 20, fontWeight: 800 }}>Quotes</h3>
+          <p style={{ ...copyStyle, margin: "5px 0 0", fontSize: 12 }}>Prepare and manage client quotes separately from invoices.</p>
+        </div>
+        {!quoteForm && <button type="button" onClick={startNewQuote} style={{ ...primaryButton, width: "auto", minWidth: 150, marginTop: 0 }}>+ New Quote</button>}
+      </div>
+
+      {quoteError && <div role="alert" style={{ ...messageStyle, maxWidth: "none", marginBottom: 14 }}>{quoteError}</div>}
+
+      {quoteForm && (
+        <form onSubmit={saveQuote} style={{ ...invoiceCard, display: "grid", gap: 12, marginBottom: 16 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            <strong style={{ fontSize: 17 }}>{editingQuoteId ? "Edit quote" : "Create quote"}</strong>
+            <span style={smallText}>Draft quotes can be edited at any time.</span>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
+            <label style={fieldStyle}>Quote number<input required value={quoteForm.number} onChange={(event) => setQuoteForm((current) => ({ ...current, number: event.target.value }))} style={inputStyle} /></label>
+            <label style={fieldStyle}>Client<select required value={quoteForm.personId} onChange={(event) => setQuoteForm((current) => ({ ...current, personId: event.target.value, jobId: "" }))} style={inputStyle}><option value="">Select client</option>{people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
+            <label style={fieldStyle}>Related job<select value={quoteForm.jobId} onChange={(event) => setQuoteForm((current) => ({ ...current, jobId: event.target.value }))} style={inputStyle}><option value="">No job linked</option>{jobs.filter((job) => !quoteForm.personId || String(job.personId || job.clientId) === String(quoteForm.personId)).map((job) => <option key={job.id} value={job.id}>{job.title || job.name || "Job"}</option>)}</select></label>
+            <label style={fieldStyle}>Issue date<input required type="date" value={quoteForm.issueDate} onChange={(event) => setQuoteForm((current) => ({ ...current, issueDate: event.target.value }))} style={inputStyle} /></label>
+            <label style={fieldStyle}>Quote expiry<select value={quoteForm.expiryMode || "days"} onChange={(event) => setQuoteForm((current) => ({ ...current, expiryMode: event.target.value }))} style={inputStyle}><option value="days">After a number of days</option><option value="manual">Specific date</option><option value="none">No expiry</option></select></label>{quoteForm.expiryMode === "days" && <label style={fieldStyle}>Expires after (days)<input type="number" min="0" max="3650" value={quoteForm.expiryDays ?? 14} onChange={(event) => setQuoteForm((current) => ({ ...current, expiryDays: Number(event.target.value) }))} style={inputStyle} /></label>}{quoteForm.expiryMode === "manual" && <label style={fieldStyle}>Expiry date<input type="date" value={quoteForm.validUntil || ""} onChange={(event) => setQuoteForm((current) => ({ ...current, validUntil: event.target.value }))} style={inputStyle} /></label>}
+            <label style={fieldStyle}>Status<select value={quoteForm.status} onChange={(event) => setQuoteForm((current) => ({ ...current, status: event.target.value }))} style={inputStyle}>{["Draft", "Sent", "Accepted", "Declined", "Expired"].map((status) => <option key={status} value={status}>{status}</option>)}</select></label>
+          </div>
+          <div style={{ display: "flex", gap: 18, flexWrap: "wrap", margin: "4px 0 12px" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, ...smallText }}><input type="checkbox" checked={Boolean(quoteForm.showQuantity)} onChange={(event) => setQuoteForm((current) => ({ ...current, showQuantity: event.target.checked }))} /> Show quantity on quote</label>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, ...smallText }}><input type="checkbox" checked={Boolean(quoteForm.showRate)} onChange={(event) => setQuoteForm((current) => ({ ...current, showRate: event.target.checked }))} /> Show rate on quote</label>
+          </div>
+          <label style={fieldStyle}>Description<textarea value={quoteForm.description} onChange={(event) => setQuoteForm((current) => ({ ...current, description: event.target.value }))} rows={2} style={{ ...inputStyle, minHeight: 76, padding: 12, resize: "vertical" }} /></label>
+          <div style={{ display: "grid", gap: 9 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}><div><strong>Quote items</strong><div style={{ ...smallText, marginTop: 3 }}>Add materials, labour or extra work as separate lines.</div></div><button type="button" onClick={() => setQuoteForm((current) => ({ ...current, lineItems: [...current.lineItems, { id: `line-${Date.now()}-${current.lineItems.length}`, description: "", quantity: 1, rate: Number(account?.defaultHourlyRate) || 0, lineTotal: 0 }] }))} style={{ ...smallActionButton, minHeight: 38, padding: "8px 14px", fontWeight: 700 }}>+ Add another item</button></div>
+            {quoteForm.jobId && (() => {
+              const jobEntries = timeEntries.filter((entry) =>
+                String(entry.jobId || "") === String(quoteForm.jobId) &&
+                Boolean(entry.stoppedAt) &&
+                Number.isFinite(Number(entry.durationSeconds)) &&
+                Number(entry.durationSeconds) > 0
+              );
+              const importedIds = new Set(quoteForm.lineItems.map((item) => String(item.timeEntryId || "")).filter(Boolean));
+              const unpricedEntries = jobEntries.filter((entry) =>
+                entry.hourlyRate === null || entry.hourlyRate === undefined || entry.hourlyRate === "" ||
+                !Number.isFinite(Number(entry.hourlyRate)) || Number(entry.hourlyRate) < 0
+              );
+              const availableEntries = jobEntries.filter((entry) =>
+                entry.hourlyRate !== null && entry.hourlyRate !== undefined && entry.hourlyRate !== "" &&
+                Number.isFinite(Number(entry.hourlyRate)) && Number(entry.hourlyRate) >= 0
+              );
+              return (
+                <div style={{ border: "1px solid " + BORDER, borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
+                  <div>
+                    <strong style={{ fontSize: 13 }}>Recorded production labour</strong>
+                    <div style={{ ...smallText, marginTop: 3 }}>Import completed time entries for this job. Each entry uses the hourly rate saved when the time was recorded.</div>
+                  </div>
+                  {availableEntries.length === 0
+                    ? <div style={{ ...smallText }}>No completed, rate-valued time entries are available for this job.</div>
+                    : availableEntries.map((entry) => {
+                      const imported = importedIds.has(String(entry.id));
+                      const dateLabel = entry.startedAt ? new Date(entry.startedAt).toLocaleString("en-AU") : "Date unavailable";
+                      const hours = Math.round((Number(entry.durationSeconds) / 3600) * 100) / 100;
+                      return (
+                        <div key={entry.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", paddingTop: 8, borderTop: "1px solid " + BORDER }}>
+                          <div style={{ minWidth: 0 }}>
+                            <strong style={{ display: "block", fontSize: 12 }}>{dateLabel}</strong>
+                            <span style={{ color: MUTED, fontSize: 11 }}>{hours.toFixed(2)} hrs · {formatCurrency(entry.hourlyRate)}/hr{entry.notes ? " · " + entry.notes : ""}</span>
+                          </div>
+                          <button type="button" disabled={imported} onClick={() => importProductionTimeEntry(entry)} style={smallActionButton}>{imported ? "Already imported" : "Import labour"}</button>
+                        </div>
+                      );
+                    })}
+                  {unpricedEntries.length > 0 && <div role="note" style={{ color: "#FBBF24", fontSize: 11 }}> {unpricedEntries.length} completed entr{unpricedEntries.length === 1 ? "y has" : "ies have"} no saved hourly rate and cannot be imported. Update the original time entry's rate first if it should be costed.</div>}
+                </div>
+              );
+            })()}
+            {quoteForm.lineItems.map((item, index) => <div key={item.id || index} style={{ display: "grid", gridTemplateColumns: "minmax(180px, 2fr) minmax(80px, .7fr) minmax(100px, 1fr) auto", gap: 8, alignItems: "end" }}>
+              <label style={fieldStyle}>Description<input value={item.description} onChange={(event) => updateQuoteLine(index, "description", event.target.value)} style={inputStyle} /></label>
+              <label style={fieldStyle}>Qty<input type="number" min="0" step="0.01" value={item.quantity} onChange={(event) => updateQuoteLine(index, "quantity", event.target.value)} style={inputStyle} /></label>
+              <label style={fieldStyle}>Rate (AUD)<input type="number" min="0" step="0.01" value={item.rate} onChange={(event) => updateQuoteLine(index, "rate", event.target.value)} style={inputStyle} /></label>
+              <button type="button" disabled={quoteForm.lineItems.length <= 1} onClick={() => setQuoteForm((current) => { const lineItems = current.lineItems.filter((_, itemIndex) => itemIndex !== index); const total = Math.round(lineItems.reduce((sum, line) => sum + Number(line.quantity || 0) * Number(line.rate || 0), 0) * 100) / 100; return { ...current, lineItems, total, amount: total }; })} style={{ ...smallActionButton, marginBottom: 0 }}>Remove</button>
+            </div>)}
+          </div>
+          <label style={fieldStyle}>Notes<textarea value={quoteForm.notes} onChange={(event) => setQuoteForm((current) => ({ ...current, notes: event.target.value }))} rows={2} style={{ ...inputStyle, minHeight: 76, padding: 12, resize: "vertical" }} /></label>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", borderTop: "1px solid " + BORDER, paddingTop: 12 }}>
+            <strong style={{ fontSize: 19 }}>Total: {formatCurrency(quoteForm.lineItems.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.rate || 0), 0))}</strong>
+            <div style={{ display: "flex", gap: 8 }}><button type="button" disabled={quoteSaving} onClick={() => { setQuoteForm(null); setEditingQuoteId(""); }} style={smallActionButton}>Cancel</button><button type="submit" disabled={quoteSaving} style={{ ...primaryButton, width: "auto", minWidth: 130, marginTop: 0 }}>{quoteSaving ? "Saving…" : "Save quote"}</button></div>
+          </div>
+        </form>
+      )}
+
+      {quotesLoading ? <p style={copyStyle}>Loading quotes…</p> : quotes.length === 0 ? <div style={{ ...invoiceCard, textAlign: "center", padding: 24 }}><strong>No quotes yet.</strong><p style={{ ...copyStyle, marginBottom: 0 }}>Create a quote to prepare pricing for a client. Saving a quote will not create or change an invoice.</p></div> : (
+        <div style={{ display: "grid", gap: 10 }}>
+          {quotes.map((quote) => {
+            const client = people.find((person) => String(person.id) === String(quote.personId || quote.clientId));
+            const job = jobs.find((item) => String(item.id) === String(quote.jobId));
+            return <article key={quote.id} style={invoiceCard}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+                <div><strong style={{ fontSize: 16 }}>{quote.number || "Draft quote"}</strong><div style={{ ...smallText, marginTop: 4 }}>{client?.name || quote.personName || "Client not found"}{job ? ` · ${job.title || job.name || "Job"}` : ""}</div><div style={{ ...smallText, marginTop: 4 }}>Issued {formatInvoiceDate(quote.issueDate)}{quote.validUntil ? ` · Valid until ${formatInvoiceDate(quote.validUntil)}` : ""}</div></div>
+                <div style={{ textAlign: "right" }}><strong style={{ fontSize: 18 }}>{formatCurrency(Number(quote.total ?? quote.amount) || 0)}</strong><div style={{ ...smallText, marginTop: 4 }}>{quote.status || "Draft"}</div></div>
+              </div>
+              {quote.description && <p style={{ ...copyStyle, margin: "8px 0 0" }}>{quote.description}</p>}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}><button type="button" disabled={quoteSaving} onClick={() => printQuoteDocument(quote)} style={smallActionButton}>Print / PDF</button><button type="button" disabled={quoteSaving} onClick={() => startEditQuote(quote)} style={smallActionButton}>Edit</button><button type="button" disabled={quoteSaving} onClick={() => removeQuote(quote)} style={{ ...smallActionButton, color: "#ff9a9a", borderColor: "rgba(255,120,120,.35)" }}>Delete</button></div>
+            </article>;
+          })}
+        </div>
+      )}
+    </section>
+
+    <section
       id="finance-invoices"
       aria-labelledby="finance-invoices-heading"
       style={{
@@ -10610,14 +11540,99 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
             Invoices
           </h3>
         </div>
-        <button
-          type="button"
-          onClick={startCreateInvoice}
-          style={{ ...primaryButton, width: "auto", minWidth: 160, marginTop: 0 }}
-        >
-          + Add Invoice
+      </div>
+
+    {showForm ? (
+        <form ref={createInvoiceFormRef} onSubmit={handleSubmit} style={{ ...personForm, scrollMarginTop: 124 }}>
+          <strong style={{ fontSize: 18 }}>Create an invoice</strong>
+
+          <label style={fieldStyle}>
+            Client
+            <select required name="personId" value={selectedInvoicePersonId} onChange={(event) => setSelectedInvoicePersonId(event.target.value)} style={inputStyle}>
+              <option value="" disabled>Select a person</option>
+              {people.map((person) => (
+                <option key={person.id} value={person.id}>{person.name}</option>
+              ))}
+              {people.length === 0 && <option value="" disabled>Add a person first</option>}
+            </select>
+          </label>
+
+          <label style={fieldStyle}>
+            Related job (optional)
+            <select name="jobId" defaultValue="" style={inputStyle}>
+              <option value="">No job linked</option>
+              {jobs.filter((job) => !selectedInvoicePersonId || job.personId === selectedInvoicePersonId).map((job) => (
+                <option key={job.id} value={job.id}>{job.title || "Untitled job"}</option>
+              ))}
+            </select>
+          </label>
+          <div style={{ display: "grid", gap: 9, marginTop: 4 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <div><strong>Invoice items</strong><div style={{ ...smallText, marginTop: 3 }}>Enter each service or product separately. Line totals and invoice total calculate automatically.</div></div>
+              <button type="button" onClick={() => setInvoiceLineItems((items) => [...items, { id: `invoice-line-${Date.now()}-${items.length}`, description: "", quantity: 1, rate: Number(account?.defaultHourlyRate) || 0, lineTotal: 0 }])} disabled={saving} style={{ ...smallActionButton, minHeight: 38, padding: "8px 14px", fontWeight: 700 }}>+ Add another item</button>
+            </div>
+            {invoiceLineItems.map((item, index) => <div key={item.id} style={{ display: "grid", gridTemplateColumns: "minmax(180px, 2fr) minmax(75px, .65fr) minmax(100px, 1fr) minmax(95px, .8fr) auto", gap: 8, alignItems: "end" }}>
+              <label style={fieldStyle}>Description<input value={item.description} onChange={(event) => setInvoiceLineItems((items) => updateInvoiceLine(items, index, "description", event.target.value))} maxLength={200} placeholder="e.g. Alterations" disabled={saving} style={inputStyle} /></label>
+              <label style={fieldStyle}>Qty<input type="number" min="0.01" step="0.01" value={item.quantity} onChange={(event) => setInvoiceLineItems((items) => updateInvoiceLine(items, index, "quantity", event.target.value))} disabled={saving} style={inputStyle} /></label>
+              <label style={fieldStyle}>Rate (AUD)<input type="number" min="0" step="0.01" value={item.rate} onChange={(event) => setInvoiceLineItems((items) => updateInvoiceLine(items, index, "rate", event.target.value))} disabled={saving} style={inputStyle} /></label>
+              <div style={{ ...fieldStyle, marginBottom: 0 }}><span>Line total</span><strong style={{ display: "block", ...inputStyle, minHeight: 44, boxSizing: "border-box" }}>{formatCurrency(Number(item.quantity || 0) * Number(item.rate || 0))}</strong></div>
+              <button type="button" disabled={saving || invoiceLineItems.length <= 1} onClick={() => setInvoiceLineItems((items) => items.filter((_, itemIndex) => itemIndex !== index))} style={{ ...smallActionButton, marginBottom: 0 }}>Remove</button>
+            </div>)}
+            <div style={{ display: "flex", justifyContent: "flex-end", borderTop: `1px solid ${BORDER}`, paddingTop: 12 }}><strong style={{ fontSize: 20 }}>Invoice total: {formatCurrency(invoiceLinesTotal(invoiceLineItems))}</strong></div>
+          </div>
+          <div style={{ display: "flex", gap: 18, flexWrap: "wrap", margin: "4px 0 12px" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, ...smallText }}><input type="checkbox" name="showQuantity" /> Show quantity on invoice</label>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, ...smallText }}><input type="checkbox" name="showRate" /> Show rate on invoice</label>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
+            <Field name="issueDate" label="Issue date" type="date" required />
+            <label style={fieldStyle}>Payment terms<select name="paymentTermsMode" defaultValue="days" style={inputStyle}><option value="days">Due after a number of days</option><option value="manual">Specific due date</option><option value="none">No due date</option></select></label>
+            <label style={fieldStyle}>Payment days<input name="paymentTermsDays" type="number" min="0" max="3650" defaultValue="7" style={inputStyle} /></label>
+            <label style={fieldStyle}>Specific due date<input name="dueDate" type="date" style={inputStyle} /></label>
+          </div>
+          <label style={fieldStyle}>
+            Notes (optional)
+            <textarea name="notes" rows={3} maxLength={1000} placeholder="Additional information for your records" style={{ ...inputStyle, padding: "12px 15px", minHeight: 88, resize: "vertical" }} />
+          </label>
+
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 20 }}>
+            <button
+              type="submit"
+              name="invoiceAction"
+              value="Draft"
+              disabled={people.length === 0 || saving}
+              style={{ ...secondaryButton, width: "auto", minHeight: 42, marginTop: 0, opacity: people.length === 0 || saving ? 0.5 : 1 }}
+            >
+              {saving ? "Saving…" : "Save draft"}
+            </button>
+            <button
+              type="submit"
+              name="invoiceAction"
+              value="Issued"
+              disabled={people.length === 0 || saving}
+              style={{ ...primaryButton, width: "auto", minHeight: 42, marginTop: 0, opacity: people.length === 0 || saving ? 0.5 : 1 }}
+            >
+              {saving ? "Saving…" : "Save & issue"}
+            </button>
+            <button
+              type="button"
+              onClick={() => { setError(""); setShowForm(false); }}
+              disabled={saving}
+              style={{ ...secondaryButton, width: "auto", marginTop: 0 }}
+            >
+              Cancel
+            </button>
+          </div>
+
+          {people.length === 0 && <p style={{ ...smallText, marginBottom: 0 }}>Add a person first, then you can create an invoice for them.</p>}
+        </form>
+    ) : (
+      <div style={{ marginTop: 18 }}>
+        <button type="button" onClick={startCreateInvoice} style={{ ...primaryButton, maxWidth: 260, marginTop: 0 }}>
+          + Create an invoice
         </button>
       </div>
+    )}
 
       {invoices.length > 0 ? (
 
@@ -10679,6 +11694,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
               </span>
               <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 8 }}>
                 <button type="button" disabled={saving} onClick={() => printInvoiceDocument(invoice)} style={smallActionButton}>Print / PDF</button>
+
                 <button type="button" disabled={saving} onClick={() => startEditInvoice(invoice)} style={smallActionButton}>Edit</button>
                 <button type="button" disabled={saving} onClick={() => handleDeleteInvoice(invoice)} style={{ ...smallActionButton, color: "#ff9a9a", borderColor: "rgba(255,120,120,.35)" }}>Delete</button>
               </div>
@@ -11120,18 +12136,29 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
                       {people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
                     </select>
                   </label>
-                  <label style={fieldStyle}>Amount
-                    <input type="number" min={Number(invoice.amountPaid || 0)} step="0.01" value={editingInvoiceForm.amount} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, amount: event.target.value }))} required disabled={saving} style={inputStyle} />
-                  </label>
                   <label style={fieldStyle}>Issue date
                     <input type="date" value={editingInvoiceForm.issueDate} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, issueDate: event.target.value }))} required disabled={saving} style={inputStyle} />
                   </label>
-                  <label style={fieldStyle}>Due date
-                    <input type="date" value={editingInvoiceForm.dueDate} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, dueDate: event.target.value }))} required disabled={saving} style={inputStyle} />
+                  <label style={fieldStyle}>Payment terms
+                    <select value={editingInvoiceForm.paymentTermsMode || "days"} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, paymentTermsMode: event.target.value }))} disabled={saving} style={inputStyle}><option value="days">Due after a number of days</option><option value="manual">Specific due date</option><option value="none">No due date</option></select>
                   </label>
-                  <label style={{ ...fieldStyle, gridColumn: "1 / -1" }}>Description
-                    <input type="text" maxLength="200" value={editingInvoiceForm.description} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, description: event.target.value }))} disabled={saving} style={inputStyle} />
-                  </label>
+                  {editingInvoiceForm.paymentTermsMode === "days" && <label style={fieldStyle}>Payment days<input type="number" min="0" max="3650" value={editingInvoiceForm.paymentTermsDays ?? 7} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, paymentTermsDays: Number(event.target.value) }))} disabled={saving} style={inputStyle} /></label>}
+                  {editingInvoiceForm.paymentTermsMode === "manual" && <label style={fieldStyle}>Due date<input type="date" value={editingInvoiceForm.dueDate} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, dueDate: event.target.value }))} required disabled={saving} style={inputStyle} /></label>}
+                </div>
+                <div style={{ display: "flex", gap: 18, flexWrap: "wrap", margin: "4px 0 12px" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, ...smallText }}><input type="checkbox" checked={Boolean(editingInvoiceForm.showQuantity)} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, showQuantity: event.target.checked }))} disabled={saving} /> Show quantity on invoice</label>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, ...smallText }}><input type="checkbox" checked={Boolean(editingInvoiceForm.showRate)} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, showRate: event.target.checked }))} disabled={saving} /> Show rate on invoice</label>
+                </div>
+                <div style={{ display: "grid", gap: 9, marginTop: 12 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}><strong>Invoice items</strong><button type="button" disabled={saving} onClick={() => setEditingInvoiceForm((current) => ({ ...current, lineItems: [...current.lineItems, { id: `invoice-edit-${Date.now()}-${current.lineItems.length}`, description: "", quantity: 1, rate: Number(account?.defaultHourlyRate) || 0, lineTotal: 0 }] }))} style={smallActionButton}>+ Add another item</button></div>
+                  {editingInvoiceForm.lineItems.map((item, index) => <div key={item.id || index} style={{ display: "grid", gridTemplateColumns: "minmax(160px, 2fr) minmax(70px, .65fr) minmax(95px, 1fr) minmax(90px, .8fr) auto", gap: 8, alignItems: "end" }}>
+                    <label style={fieldStyle}>Description<input value={item.description} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, lineItems: updateInvoiceLine(current.lineItems, index, "description", event.target.value) }))} disabled={saving} style={inputStyle} /></label>
+                    <label style={fieldStyle}>Qty<input type="number" min="0.01" step="0.01" value={item.quantity} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, lineItems: updateInvoiceLine(current.lineItems, index, "quantity", event.target.value) }))} disabled={saving} style={inputStyle} /></label>
+                    <label style={fieldStyle}>Rate (AUD)<input type="number" min="0" step="0.01" value={item.rate} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, lineItems: updateInvoiceLine(current.lineItems, index, "rate", event.target.value) }))} disabled={saving} style={inputStyle} /></label>
+                    <div style={{ ...fieldStyle, marginBottom: 0 }}>Line total<strong style={{ display: "block", ...inputStyle, minHeight: 44, boxSizing: "border-box" }}>{formatCurrency(Number(item.quantity || 0) * Number(item.rate || 0))}</strong></div>
+                    <button type="button" disabled={saving || editingInvoiceForm.lineItems.length <= 1} onClick={() => setEditingInvoiceForm((current) => ({ ...current, lineItems: current.lineItems.filter((_, itemIndex) => itemIndex !== index) }))} style={{ ...smallActionButton, marginBottom: 0 }}>Remove</button>
+                  </div>)}
+                  <div style={{ textAlign: "right", borderTop: `1px solid ${BORDER}`, paddingTop: 10 }}><strong>Total: {formatCurrency(invoiceLinesTotal(editingInvoiceForm.lineItems))}</strong></div>
                 </div>
                 <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
                   <button type="button" onClick={cancelEditInvoice} disabled={saving} style={smallActionButton}>Cancel</button>
@@ -11192,65 +12219,9 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
     )}
     </section>
 
-    {!showForm ? (
-      <button type="button" onClick={startCreateInvoice} style={{ ...primaryButton, maxWidth: 240 }}>
-        + Add Invoice
-      </button>
-    ) : (
-      <form ref={createInvoiceFormRef} onSubmit={handleSubmit} style={{ ...personForm, scrollMarginTop: 124 }}>
-        <strong style={{ fontSize: 18 }}>Create an invoice</strong>
-
-        <label style={fieldStyle}>
-          Client
-          <select required name="personId" defaultValue="" style={inputStyle}>
-            <option value="" disabled>Select a person</option>
-            {people.map((person) => (
-              <option key={person.id} value={person.id}>{person.name}</option>
-            ))}
-            {people.length === 0 && <option value="" disabled>Add a person first</option>}
-          </select>
-        </label>
-
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
-          <Field name="amount" label="Amount" type="number" placeholder="0.00" required />
-          <Field name="issueDate" label="Issue date" type="date" required />
-          <Field name="dueDate" label="Due date" type="date" required />
-        </div>
-
-        <Field name="description" label="Description" type="text" placeholder="Optional invoice description" required={false} />
-
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 20 }}>
-          <button
-            type="submit"
-            name="invoiceAction"
-            value="Draft"
-            disabled={people.length === 0 || saving}
-            style={{ ...secondaryButton, width: "auto", minHeight: 42, marginTop: 0, opacity: people.length === 0 || saving ? 0.5 : 1 }}
-          >
-            {saving ? "Saving…" : "Save draft"}
-          </button>
-          <button
-            type="submit"
-            name="invoiceAction"
-            value="Issued"
-            disabled={people.length === 0 || saving}
-            style={{ ...primaryButton, width: "auto", minHeight: 42, marginTop: 0, opacity: people.length === 0 || saving ? 0.5 : 1 }}
-          >
-            {saving ? "Saving…" : "Save & issue"}
-          </button>
-          <button
-            type="button"
-            onClick={() => { setError(""); setShowForm(false); }}
-            disabled={saving}
-            style={{ ...secondaryButton, width: "auto", marginTop: 0 }}
-          >
-            Cancel
-          </button>
-        </div>
-
-        {people.length === 0 && <p style={{ ...smallText, marginBottom: 0 }}>Add a person first, then you can create an invoice for them.</p>}
-      </form>
-    )}
+    <button type="button" onClick={startCreateInvoice} style={{ ...primaryButton, maxWidth: 240 }}>
+      + Add Invoice
+    </button>
   </section>;
 }
 
@@ -11745,60 +12716,6 @@ function CalendarPanel({
     {error && <div role="alert" style={{ ...messageStyle, marginTop: 18 }}>{error}</div>}
 
     <div ref={(node) => { calendarSectionRefs.current["appointment-form"] = node; }} id="calendar-appointment-form" style={{ scrollMarginTop: 96 }} />
-    {!showForm ? (
-      <button type="button" onClick={() => { startAdd(); requestAnimationFrame(() => scrollToCalendarSection("appointment-form")); }} style={{ ...primaryButton, maxWidth: 260 }}>+ Add an appointment</button>
-    ) : (
-      <form key={editingAppointment?.id || "new-appointment"} onSubmit={handleSubmit} style={personForm}>
-        <strong style={{ fontSize: 18 }}>{editingAppointment ? "Edit appointment" : "Add an appointment"}</strong>
-        <Field name="title" label="Appointment" type="text" placeholder="e.g. Client fitting" defaultValue={editingAppointment?.title || ""} />
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
-          <Field name="date" label="Date" type="date" required defaultValue={editingAppointment?.date || ""} />
-          <Field name="time" label="Time" type="time" required defaultValue={editingAppointment?.time || ""} />
-        </div>
-        <label style={fieldStyle}>
-          Person
-          <select name="personId" defaultValue={editingAppointment?.personId || ""} style={inputStyle}>
-            <option value="">No person linked</option>
-            {people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-          </select>
-        </label>
-        <label style={fieldStyle}>
-          Job
-          <select name="jobId" defaultValue={editingAppointment?.jobId || ""} style={inputStyle}>
-            <option value="">No job linked</option>
-            {jobs.map((job) => (
-              <option key={job.id} value={job.id}>
-                {job.title}{job.clientName ? " — " + job.clientName : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-        {advancedScheduling && (
-          <div style={advancedScheduleFields}>
-            <Field name="duration" label="Duration (minutes)" type="number" placeholder="60" defaultValue={String(editingAppointment?.duration || 60)} />
-            <Field name="buffer" label="Buffer after (minutes)" type="number" placeholder="0" defaultValue={String(editingAppointment?.buffer || 0)} />
-            <label style={fieldStyle}>
-              Status
-              <select name="status" defaultValue={editingAppointment?.status || "Booked"} style={inputStyle}>
-                <option>Booked</option>
-                <option>Confirmed</option>
-                <option>Pending</option>
-                <option>Cancelled</option>
-              </select>
-            </label>
-          </div>
-        )}
-        <Field name="notes" label="Notes" type="text" placeholder="Optional notes" defaultValue={editingAppointment?.notes || ""} required={false} />
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 20 }}>
-          <button type="submit" disabled={saving} style={{ ...primaryButton, width: "auto", marginTop: 0, opacity: saving ? 0.7 : 1 }}>
-            {saving ? "Saving…" : editingAppointment ? "Save changes" : "Save appointment"}
-          </button>
-          <button type="button" onClick={cancelForm} disabled={saving} style={{ ...secondaryButton, width: "auto", marginTop: 0 }}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    )}
   </section>;
 }
 
@@ -12983,6 +13900,7 @@ const invoiceDueSignal = (invoice, today) => {
   };
 };
 const smallActionButton = { border: `1px solid ${RED}`, borderRadius: 8, padding: "7px 10px", background: "transparent", color: TEXT, fontSize: 12, fontWeight: 700, cursor: "pointer" };
+const jobActionButtonStyle = { minHeight: 40, boxSizing: "border-box", display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "9px 12px", lineHeight: 1.2, whiteSpace: "nowrap" };
 const lockedFeatureCard = { display: "flex", alignItems: "flex-start", gap: 14, maxWidth: 520, margin: "24px auto 0", padding: 18, borderRadius: 12, border: `1px solid ${BORDER}`, background: "rgba(255,255,255,.035)", textAlign: "left" };
 const jobTimelinePanel = {
   gridColumn: "1 / -1",
@@ -13331,6 +14249,7 @@ const workspaceSubnav = {
   ],
   finance: [
     ["finance-overview", "Revenue", "finance", "finance-revenue"],
+    ["quotes", "Quotes", "finance", "finance-quotes"],
     ["invoices", "Invoices", "finance", "finance-invoices"],
     ["payments", "Payments", "finance", "finance-payments"],
     ["expenses", "Expenses & Outgoings", "finance", "finance-expenses"],
@@ -13346,9 +14265,9 @@ const workspaceSubnav = {
     ["automation", "Automation", "automation"],
   ],
   account: [
-    ["plans", "Plans & upgrades", "membership", "plans-membership"],
-    ["membership", "Membership", "membership", "account-membership"],
     ["account", "Business profile", "account", "account-details"],
+    ["membership", "Membership", "membership", "account-membership"],
+    ["plans", "Plans & upgrades", "membership", "plans-membership"],
     ["logout", "Log out", "logout"],
   ],
 };

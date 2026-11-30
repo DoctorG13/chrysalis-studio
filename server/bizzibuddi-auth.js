@@ -229,7 +229,7 @@ function validateRegistration(payload) {
   }
 
   if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) {
-    throw new Error("Username must be 3–32 characters and use letters, numbers, dots, underscores or hyphens.");
+    throw new Error("Username must be 3â€“32 characters and use letters, numbers, dots, underscores or hyphens.");
   }
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
@@ -265,7 +265,12 @@ function toAccount(user) {
   const db = getDatabase();
   const workspace = db
     .prepare(
-      `SELECT id, name, subscription_plan, subscription_status, business_type, terminology_json
+      `SELECT id, name, subscription_plan, subscription_status, business_type, terminology_json,
+              business_phone, business_email, business_address, business_website,
+              payment_bank_account_name, payment_bank_bsb, payment_bank_account_number,
+              payment_payid, payment_instructions, payment_methods_json,
+              default_hourly_rate_cents, default_charge_out_hourly_rate_cents,
+              tax_registered, tax_label, tax_rate_basis_points, tax_registration_number
        FROM workspaces
        WHERE owner_user_id = ?
        ORDER BY created_at
@@ -279,6 +284,16 @@ function toAccount(user) {
     username: user.username,
     email: user.email,
     business: workspace?.name || "",
+    businessPhone: workspace?.business_phone || "",
+    businessEmail: workspace?.business_email || "",
+    businessAddress: workspace?.business_address || "",
+    businessWebsite: workspace?.business_website || "",
+    paymentBankAccountName: workspace?.payment_bank_account_name || "",
+    paymentBankBsb: workspace?.payment_bank_bsb || "",
+    paymentBankAccountNumber: workspace?.payment_bank_account_number || "",
+    paymentPayId: workspace?.payment_payid || "",
+    paymentInstructions: workspace?.payment_instructions || "",
+    acceptedPaymentMethods: parseJsonArray(workspace?.payment_methods_json, ["Bank transfer"]),
     plan:
       workspace?.subscription_plan === "professional"
         ? "Professional"
@@ -289,6 +304,16 @@ function toAccount(user) {
     subscriptionStatus: workspace?.subscription_status || "inactive",
     businessType: workspace?.business_type || "general",
     terminology: parseJsonObject(workspace?.terminology_json),
+    defaultHourlyRate: workspace?.default_hourly_rate_cents == null
+      ? null
+      : fromCents(Number(workspace.default_hourly_rate_cents)),
+    defaultChargeOutHourlyRate: workspace?.default_charge_out_hourly_rate_cents == null
+      ? null
+      : fromCents(Number(workspace.default_charge_out_hourly_rate_cents)),
+    taxRegistered: Number(workspace?.tax_registered || 0) === 1,
+    taxLabel: workspace?.tax_label || "GST",
+    taxRate: Number(workspace?.tax_rate_basis_points || 0) / 100,
+    taxRegistrationNumber: workspace?.tax_registration_number || "",
   };
 }
 
@@ -403,7 +428,12 @@ function updateAccount(userId, payload) {
   const db = getDatabase();
   const workspace = db
     .prepare(
-      `SELECT id, business_type, terminology_json
+      `SELECT id, business_type, terminology_json, business_phone, business_email,
+              business_address, business_website, payment_bank_account_name,
+              payment_bank_bsb, payment_bank_account_number, payment_payid,
+              payment_instructions, payment_methods_json, default_hourly_rate_cents,
+              default_charge_out_hourly_rate_cents, tax_registered, tax_label,
+              tax_rate_basis_points, tax_registration_number
        FROM workspaces
        WHERE owner_user_id = ?
        ORDER BY created_at
@@ -422,21 +452,131 @@ function updateAccount(userId, payload) {
     : (Object.keys(existingTerminology).length ? existingTerminology : template.terminology);
 
   const fields = Array.isArray(payload?.customFields) ? payload.customFields : null;
+  const requestedDefaultHourlyRate = payload?.defaultHourlyRate === undefined
+    ? (workspace.default_hourly_rate_cents == null
+        ? null
+        : Number(workspace.default_hourly_rate_cents))
+    : (payload.defaultHourlyRate === "" || payload.defaultHourlyRate === null
+        ? null
+        : readMoneyCents(
+            payload.defaultHourlyRate,
+            "Default hourly rate must be a valid amount with no more than two decimal places."
+          ));
+
+  if (requestedDefaultHourlyRate !== null &&
+      (!Number.isSafeInteger(requestedDefaultHourlyRate) ||
+       requestedDefaultHourlyRate < 0 ||
+       requestedDefaultHourlyRate > 10000000000)) {
+    throw new Error("Default hourly rate must be a valid non-negative amount.");
+  }
+
+  const requestedChargeOutRate = payload?.defaultChargeOutHourlyRate === undefined
+    ? (workspace.default_charge_out_hourly_rate_cents == null
+        ? null
+        : Number(workspace.default_charge_out_hourly_rate_cents))
+    : (payload.defaultChargeOutHourlyRate === "" || payload.defaultChargeOutHourlyRate === null
+        ? null
+        : readMoneyCents(
+            payload.defaultChargeOutHourlyRate,
+            "Default customer charge-out rate must be a valid amount with no more than two decimal places."
+          ));
+  if (requestedChargeOutRate !== null &&
+      (!Number.isSafeInteger(requestedChargeOutRate) ||
+       requestedChargeOutRate < 0 || requestedChargeOutRate > 10000000000)) {
+    throw new Error("Default customer charge-out rate must be a valid non-negative amount.");
+  }
+
+  const requestedTaxRegistered = payload?.taxRegistered === undefined
+    ? Number(workspace.tax_registered || 0) === 1
+    : payload.taxRegistered === true;
+  if (payload?.taxRegistered !== undefined &&
+      typeof payload.taxRegistered !== "boolean") {
+    throw new Error("Tax registration status must be true or false.");
+  }
+
+  const requestedTaxLabel = payload?.taxLabel === undefined
+    ? (workspace.tax_label || "GST")
+    : String(payload.taxLabel || "").trim();
+  if (!requestedTaxLabel || requestedTaxLabel.length > 24) {
+    throw new Error("Tax label is required and must be 24 characters or fewer.");
+  }
+
+  const requestedTaxRate = payload?.taxRate === undefined
+    ? Number(workspace.tax_rate_basis_points || 0) / 100
+    : Number(payload.taxRate);
+  if (!Number.isFinite(requestedTaxRate) || requestedTaxRate < 0 || requestedTaxRate > 100) {
+    throw new Error("Tax rate must be between 0 and 100 percent.");
+  }
+  const requestedTaxRateBasisPoints = Math.round(requestedTaxRate * 100);
+
+  const requestedTaxRegistrationNumber = payload?.taxRegistrationNumber === undefined
+    ? (workspace.tax_registration_number || "")
+    : String(payload.taxRegistrationNumber || "").trim();
+  if (requestedTaxRegistrationNumber.length > 80) {
+    throw new Error("Tax registration number must be 80 characters or fewer.");
+  }
+
+  const profileText = (key, existing, max, label) => {
+    const value = payload?.[key] === undefined ? (existing || "") : String(payload[key] || "").trim();
+    if (value.length > max) throw new Error(`${label} must be ${max} characters or fewer.`);
+    return value;
+  };
+  const businessPhone = profileText("businessPhone", workspace.business_phone, 60, "Business phone");
+  const businessEmail = profileText("businessEmail", workspace.business_email, 254, "Business email");
+  const businessAddress = profileText("businessAddress", workspace.business_address, 300, "Business address");
+  const businessWebsite = profileText("businessWebsite", workspace.business_website, 300, "Business website");
+  const paymentBankAccountName = profileText("paymentBankAccountName", workspace.payment_bank_account_name, 120, "Bank account name");
+  const paymentBankBsb = profileText("paymentBankBsb", workspace.payment_bank_bsb, 20, "BSB");
+  const paymentBankAccountNumber = profileText("paymentBankAccountNumber", workspace.payment_bank_account_number, 40, "Bank account number");
+  const paymentPayId = profileText("paymentPayId", workspace.payment_payid, 120, "PayID");
+  const paymentInstructions = profileText("paymentInstructions", workspace.payment_instructions, 1000, "Payment instructions");
+  const acceptedPaymentMethods = payload?.acceptedPaymentMethods === undefined
+    ? parseJsonArray(workspace.payment_methods_json, ["Bank transfer"])
+    : payload.acceptedPaymentMethods;
+  if (!Array.isArray(acceptedPaymentMethods) || acceptedPaymentMethods.length > 12 ||
+      acceptedPaymentMethods.some((item) => typeof item !== "string" || item.trim().length > 40)) {
+    throw new Error("Choose valid accepted payment methods.");
+  }
+  const paymentMethods = [...new Set(acceptedPaymentMethods.map((item) => item.trim()).filter(Boolean))];
 
   db.exec("BEGIN IMMEDIATE");
   try {
     if (nextPlan) {
       db.prepare(
         `UPDATE workspaces
-         SET name = ?, subscription_plan = ?, business_type = ?, terminology_json = ?, updated_at = ?
+         SET name = ?, subscription_plan = ?, business_type = ?, terminology_json = ?,
+             business_phone = ?, business_email = ?, business_address = ?, business_website = ?,
+             payment_bank_account_name = ?, payment_bank_bsb = ?, payment_bank_account_number = ?,
+             payment_payid = ?, payment_instructions = ?, payment_methods_json = ?,
+             default_hourly_rate_cents = ?, default_charge_out_hourly_rate_cents = ?,
+             tax_registered = ?, tax_label = ?, tax_rate_basis_points = ?,
+             tax_registration_number = ?, updated_at = ?
          WHERE id = ? AND owner_user_id = ?`
-      ).run(business, nextPlan, nextType, JSON.stringify(terminology), new Date().toISOString(), workspace.id, userId);
+      ).run(business, nextPlan, nextType, JSON.stringify(terminology),
+        businessPhone, businessEmail, businessAddress, businessWebsite,
+        paymentBankAccountName, paymentBankBsb, paymentBankAccountNumber,
+        paymentPayId, paymentInstructions, JSON.stringify(paymentMethods),
+        requestedDefaultHourlyRate, requestedChargeOutRate, requestedTaxRegistered ? 1 : 0,
+        requestedTaxLabel, requestedTaxRateBasisPoints, requestedTaxRegistrationNumber,
+        new Date().toISOString(), workspace.id, userId);
     } else {
       db.prepare(
         `UPDATE workspaces
-         SET name = ?, business_type = ?, terminology_json = ?, updated_at = ?
+         SET name = ?, business_type = ?, terminology_json = ?,
+             business_phone = ?, business_email = ?, business_address = ?, business_website = ?,
+             payment_bank_account_name = ?, payment_bank_bsb = ?, payment_bank_account_number = ?,
+             payment_payid = ?, payment_instructions = ?, payment_methods_json = ?,
+             default_hourly_rate_cents = ?, default_charge_out_hourly_rate_cents = ?,
+             tax_registered = ?, tax_label = ?, tax_rate_basis_points = ?,
+             tax_registration_number = ?, updated_at = ?
          WHERE id = ? AND owner_user_id = ?`
-      ).run(business, nextType, JSON.stringify(terminology), new Date().toISOString(), workspace.id, userId);
+      ).run(business, nextType, JSON.stringify(terminology),
+        businessPhone, businessEmail, businessAddress, businessWebsite,
+        paymentBankAccountName, paymentBankBsb, paymentBankAccountNumber,
+        paymentPayId, paymentInstructions, JSON.stringify(paymentMethods),
+        requestedDefaultHourlyRate, requestedChargeOutRate, requestedTaxRegistered ? 1 : 0,
+        requestedTaxLabel, requestedTaxRateBasisPoints, requestedTaxRegistrationNumber,
+        new Date().toISOString(), workspace.id, userId);
     }
 
     if (requestedBusinessType && fields === null) {
@@ -631,6 +771,24 @@ function validateJobPayload(payload) {
     priceInput,
     "Job price must be a valid amount with no more than two decimal places."
   );
+  const hourlyRateInput = payload?.hourlyRate === "" || payload?.hourlyRate == null
+    ? null
+    : payload.hourlyRate;
+  const hourlyRateCents = hourlyRateInput === null
+    ? null
+    : readMoneyCents(
+        hourlyRateInput,
+        "Job hourly rate must be a valid amount with no more than two decimal places."
+      );
+  const chargeOutRateInput = payload?.chargeOutHourlyRate === "" || payload?.chargeOutHourlyRate == null
+    ? null
+    : payload.chargeOutHourlyRate;
+  const chargeOutRateCents = chargeOutRateInput === null
+    ? null
+    : readMoneyCents(
+        chargeOutRateInput,
+        "Job customer charge-out rate must be a valid amount with no more than two decimal places."
+      );
 
   if (!title || title.length > 160) {
     throw new Error("Job name is required and must be 160 characters or fewer.");
@@ -655,6 +813,12 @@ function validateJobPayload(payload) {
   if (priceCents < 0 || priceCents > 10000000000) {
     throw new Error("Job price must be a valid non-negative amount.");
   }
+  if (hourlyRateCents !== null && (hourlyRateCents < 0 || hourlyRateCents > 10000000000)) {
+    throw new Error("Job hourly rate must be a valid non-negative amount.");
+  }
+  if (chargeOutRateCents !== null && (chargeOutRateCents < 0 || chargeOutRateCents > 10000000000)) {
+    throw new Error("Job customer charge-out rate must be a valid non-negative amount.");
+  }
 
   return {
     title,
@@ -663,6 +827,8 @@ function validateJobPayload(payload) {
     dueDate,
     description,
     price: fromCents(priceCents),
+    hourlyRate: hourlyRateCents === null ? null : fromCents(hourlyRateCents),
+    chargeOutHourlyRate: chargeOutRateCents === null ? null : fromCents(chargeOutRateCents),
   };
 }
 
@@ -678,6 +844,10 @@ function toJob(row) {
     status: row.status,
     dueDate: row.due_date || "",
     price: Number(row.price || 0),
+    hourlyRate: row.hourly_rate_cents == null ? null : fromCents(Number(row.hourly_rate_cents)),
+    chargeOutHourlyRate: row.charge_out_hourly_rate_cents == null
+      ? null
+      : fromCents(Number(row.charge_out_hourly_rate_cents)),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     productionStage: row.production_stage || "Not started",
@@ -712,6 +882,8 @@ function getJobs(userId) {
          jobs.status,
          jobs.due_date,
          jobs.price,
+         jobs.hourly_rate_cents,
+         jobs.charge_out_hourly_rate_cents,
          jobs.created_at,
          jobs.updated_at,
          people.name AS client_name
@@ -754,7 +926,7 @@ function getJobs(userId) {
 }
 
 function createJob(userId, payload) {
-  const { title, personId, status, dueDate, description, price } = validateJobPayload(payload);
+  const { title, personId, status, dueDate, description, price, hourlyRate, chargeOutHourlyRate } = validateJobPayload(payload);
   const person = getPersonForUser(userId, personId);
 
   if (!person) {
@@ -770,6 +942,10 @@ function createJob(userId, payload) {
     due_date: dueDate,
     description,
     price,
+    hourly_rate_cents: hourlyRate === null ? null : calculatedMoneyCents(hourlyRate),
+    charge_out_hourly_rate_cents: chargeOutHourlyRate === null
+      ? null
+      : calculatedMoneyCents(chargeOutHourlyRate),
     created_at: now,
     updated_at: now,
   };
@@ -777,8 +953,9 @@ function createJob(userId, payload) {
   getDatabase()
     .prepare(
       `INSERT INTO bizzibuddi_jobs (
-        id, user_id, person_id, title, status, due_date, description, price, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        id, user_id, person_id, title, status, due_date, description, price,
+        hourly_rate_cents, charge_out_hourly_rate_cents, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       job.id,
@@ -789,6 +966,8 @@ function createJob(userId, payload) {
       job.due_date,
       job.description,
       job.price,
+      job.hourly_rate_cents,
+      job.charge_out_hourly_rate_cents,
       job.created_at,
       job.updated_at
     );
@@ -822,7 +1001,7 @@ function createJob(userId, payload) {
 }
 
 function updateJob(userId, jobId, payload) {
-  const { title, personId, status, dueDate, description, price } = validateJobPayload(payload);
+  const { title, personId, status, dueDate, description, price, hourlyRate, chargeOutHourlyRate } = validateJobPayload(payload);
   const person = getPersonForUser(userId, personId);
 
   if (!person) {
@@ -830,19 +1009,27 @@ function updateJob(userId, jobId, payload) {
   }
 
   const existing = getDatabase()
-    .prepare("SELECT id, title, status, person_id, due_date, description, price FROM bizzibuddi_jobs WHERE id = ? AND user_id = ?")
+    .prepare("SELECT id, title, status, person_id, due_date, description, price, hourly_rate_cents, charge_out_hourly_rate_cents FROM bizzibuddi_jobs WHERE id = ? AND user_id = ?")
     .get(jobId, userId);
 
   if (!existing) return null;
 
+  const nextHourlyRateCents = payload?.hourlyRate === undefined
+    ? (existing.hourly_rate_cents == null ? null : Number(existing.hourly_rate_cents))
+    : (hourlyRate === null ? null : calculatedMoneyCents(hourlyRate));
+  const nextChargeOutRateCents = payload?.chargeOutHourlyRate === undefined
+    ? (existing.charge_out_hourly_rate_cents == null ? null : Number(existing.charge_out_hourly_rate_cents))
+    : (chargeOutHourlyRate === null ? null : calculatedMoneyCents(chargeOutHourlyRate));
   const now = new Date().toISOString();
   const result = getDatabase()
     .prepare(
       `UPDATE bizzibuddi_jobs
-       SET person_id = ?, title = ?, status = ?, due_date = ?, description = ?, price = ?, updated_at = ?
+       SET person_id = ?, title = ?, status = ?, due_date = ?, description = ?, price = ?,
+           hourly_rate_cents = ?, charge_out_hourly_rate_cents = ?, updated_at = ?
        WHERE id = ? AND user_id = ?`
     )
-    .run(person.id, title, status, dueDate, description, price, now, jobId, userId);
+    .run(person.id, title, status, dueDate, description, price,
+      nextHourlyRateCents, nextChargeOutRateCents, now, jobId, userId);
 
   if (!result.changes) return null;
 
@@ -858,7 +1045,7 @@ function updateJob(userId, jobId, payload) {
     createAutomationEvent(userId, {
       type: "job-status-changed",
       title: "Job status changed",
-      detail: title + ": " + existing.status + " → " + status + ".",
+      detail: title + ": " + existing.status + " â†’ " + status + ".",
       sourceKey: "job-status:" + jobId + ":" + existing.status + ":" + status + ":" + now,
       jobId,
     });
@@ -867,7 +1054,11 @@ function updateJob(userId, jobId, payload) {
     existing.person_id !== person.id ||
     existing.due_date !== dueDate ||
     existing.description !== description ||
-    Number(existing.price || 0) !== price
+    Number(existing.price || 0) !== price ||
+    (existing.hourly_rate_cents == null ? null : Number(existing.hourly_rate_cents)) !==
+      nextHourlyRateCents ||
+    (existing.charge_out_hourly_rate_cents == null ? null : Number(existing.charge_out_hourly_rate_cents)) !==
+      nextChargeOutRateCents
   ) {
     createAutomationEvent(userId, {
       type: "job-updated",
@@ -999,34 +1190,99 @@ function getDateDifferenceInDays(startDate, endDate) {
   return Math.round((end - start) / 86_400_000);
 }
 
-function validateInvoicePayload(payload) {
+function validateInvoicePayload(payload, taxSettings = null) {
   const personId = String(payload?.personId || "").trim();
-  const amountCents = readMoneyCents(
-    payload?.amount ?? 0,
-    "Invoice amount must be a valid amount with no more than two decimal places."
-  );
   const issueDate = String(payload?.issueDate || todayDate()).trim();
-  const dueDate = String(payload?.dueDate || "").trim();
+  const requestedDueDate = String(payload?.dueDate || "").trim();
+  const paymentTermsMode = ["days", "manual", "none"].includes(String(payload?.paymentTermsMode || ""))
+    ? String(payload.paymentTermsMode)
+    : (requestedDueDate ? "manual" : "days");
+  const rawPaymentTermsDays = Number(payload?.paymentTermsDays ?? 7);
+  if (!Number.isFinite(rawPaymentTermsDays) || rawPaymentTermsDays < 0 || rawPaymentTermsDays > 3650) {
+    throw new Error("Payment terms must be between 0 and 3650 days.");
+  }
+  const paymentTermsDays = Math.round(rawPaymentTermsDays);
+  let dueDate = requestedDueDate;
+  if (paymentTermsMode === "none") dueDate = "";
+  if (paymentTermsMode === "days") {
+    const [year, month, day] = issueDate.split("-").map(Number);
+    if (isValidDateString(issueDate)) {
+      const date = new Date(Date.UTC(year, month - 1, day + paymentTermsDays));
+      dueDate = date.toISOString().slice(0, 10);
+    }
+  }
   const description = String(payload?.description || "").trim().slice(0, 200);
   const jobId = String(payload?.jobId || "").trim();
   const notes = String(payload?.notes || "").trim().slice(0, 1000);
 
   if (!personId) throw new Error("Please select a person for this invoice.");
-  if (amountCents <= 0 || amountCents > 10000000000) {
-    throw new Error("Invoice amount must be greater than zero.");
-  }
-  if (!isValidDateString(issueDate)) {
-    throw new Error("Please enter a valid invoice issue date.");
-  }
-  if (!isValidDateString(dueDate)) {
+  if (!isValidDateString(issueDate)) throw new Error("Please enter a valid invoice issue date.");
+  if (paymentTermsMode === "manual" && !isValidDateString(dueDate)) {
     throw new Error("Please enter a valid invoice due date.");
+  }
+  if (!Number.isInteger(paymentTermsDays) || paymentTermsDays < 0 || paymentTermsDays > 3650) {
+    throw new Error("Payment terms must be between 0 and 3650 days.");
+  }
+
+  const hasLineItems = Array.isArray(payload?.lineItems);
+  const lineItems = hasLineItems ? payload.lineItems.map((item, index) => {
+    const itemDescription = String(item?.description || "").trim().slice(0, 200);
+    const quantity = Number(item?.quantity ?? 1);
+    const rateCents = readMoneyCents(
+      item?.rate ?? item?.unitPrice ?? 0,
+      "Each invoice line rate must be a valid amount with no more than two decimal places."
+    );
+    if (!itemDescription) throw new Error(`Enter a description for invoice line ${index + 1}.`);
+    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 100000 ||
+        Math.abs(quantity * 1000 - Math.round(quantity * 1000)) > 0.000001) {
+      throw new Error(`Invoice line ${index + 1} quantity must be greater than zero and use no more than three decimal places.`);
+    }
+    if (rateCents < 0 || rateCents > 10000000000) {
+      throw new Error(`Invoice line ${index + 1} rate must be a valid non-negative amount.`);
+    }
+    const lineTotalCents = Math.round(quantity * rateCents);
+    if (!Number.isSafeInteger(lineTotalCents)) throw new Error("Invoice line total is outside the supported range.");
+    return {
+      description: itemDescription,
+      quantity,
+      rateCents,
+      lineTotalCents,
+    };
+  }) : [];
+
+  if (hasLineItems && (!lineItems.length || lineItems.length > 100)) {
+    throw new Error("An invoice must contain between 1 and 100 line items.");
+  }
+
+  const subtotalCents = hasLineItems
+    ? lineItems.reduce((sum, item) => sum + item.lineTotalCents, 0)
+    : readMoneyCents(payload?.amount ?? 0, "Invoice amount must be a valid amount with no more than two decimal places.");
+
+  const taxRegistered = Boolean(taxSettings?.tax_registered);
+  const taxRateBasisPoints = taxRegistered ? Number(taxSettings?.tax_rate_basis_points || 0) : 0;
+  const taxLabel = taxRegistered ? String(taxSettings?.tax_label || "GST") : "";
+  const taxAmountCents = hasLineItems
+    ? Math.round(subtotalCents * taxRateBasisPoints / 10000)
+    : 0;
+  const totalCents = hasLineItems ? subtotalCents + taxAmountCents : subtotalCents;
+
+  if (!Number.isSafeInteger(totalCents) || totalCents <= 0 || totalCents > 10000000000) {
+    throw new Error("Invoice total must be greater than zero and within the supported range.");
   }
 
   return {
     personId,
-    amount: fromCents(amountCents),
+    amount: fromCents(totalCents),
+    subtotalCents: hasLineItems ? subtotalCents : null,
+    taxLabel,
+    taxRateBasisPoints: hasLineItems ? taxRateBasisPoints : 0,
+    taxAmountCents: hasLineItems ? taxAmountCents : 0,
+    lineItems,
+    hasLineItems,
     issueDate,
     dueDate,
+    paymentTermsMode,
+    paymentTermsDays,
     description,
     jobId,
     notes,
@@ -1069,6 +1325,24 @@ function toInvoicePayment(row) {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+function getInvoiceLineItems(userId, invoiceId) {
+  return getDatabase()
+    .prepare(
+      `SELECT id, description, quantity, rate_cents, line_total_cents, sort_order
+       FROM bizzibuddi_invoice_line_items
+       WHERE invoice_id = ? AND user_id = ?
+       ORDER BY sort_order, id`
+    )
+    .all(invoiceId, userId)
+    .map((row) => ({
+      id: row.id,
+      description: row.description,
+      quantity: Number(row.quantity),
+      rate: fromCents(Number(row.rate_cents || 0)),
+      lineTotal: fromCents(Number(row.line_total_cents || 0)),
+    }));
 }
 
 function getInvoicePayments(userId, invoiceId) {
@@ -1206,11 +1480,24 @@ function toInvoice(row) {
     amountPaid,
     balance,
     issueDate: row.issue_date,
-    dueDate: row.due_date,
+    dueDate: row.due_date || "",
+    paymentTermsMode: row.payment_terms_mode || (row.due_date ? "manual" : "none"),
+    paymentTermsDays: Number(row.payment_terms_days ?? 7),
+    paymentDetails: parseJsonObject(row.payment_details_json),
+    businessDetails: parseJsonObject(row.business_details_json),
+    showQuantity: Boolean(row.show_quantity),
+    showRate: Boolean(row.show_rate),
     description: row.description || "",
     jobId: row.job_id || null,
     jobTitle: row.job_title || "",
     notes: row.notes || "",
+    lineItems: Array.isArray(row.lineItems) ? row.lineItems : [],
+    subtotal: row.subtotal_cents == null ? null : fromCents(Number(row.subtotal_cents)),
+    taxLabel: row.tax_label || "",
+    taxRate: Number(row.tax_rate_basis_points || 0) / 100,
+    taxAmount: fromCents(Number(row.tax_amount_cents || 0)),
+    parentInvoiceId: row.parent_invoice_id || null,
+    parentInvoiceNumber: row.parent_invoice_number || "",
     payments: Array.isArray(row.payments) ? row.payments : [],
     paymentActivity: Array.isArray(row.paymentActivity)
       ? row.paymentActivity
@@ -1234,9 +1521,21 @@ function getInvoices(userId) {
          invoices.status,
          invoices.issue_date,
          invoices.due_date,
+         invoices.payment_terms_mode,
+         invoices.payment_terms_days,
+         invoices.payment_details_json,
+         invoices.business_details_json,
+         invoices.show_quantity,
+         invoices.show_rate,
          invoices.description,
          invoices.job_id,
          invoices.notes,
+         invoices.subtotal_cents,
+         invoices.tax_label,
+         invoices.tax_rate_basis_points,
+         invoices.tax_amount_cents,
+         invoices.parent_invoice_id,
+         parent.number AS parent_invoice_number,
          jobs.title AS job_title,
          invoices.created_at,
          invoices.updated_at,
@@ -1249,6 +1548,9 @@ function getInvoices(userId) {
            0
          ) AS amount_paid
        FROM bizzibuddi_invoices AS invoices
+       LEFT JOIN bizzibuddi_invoices AS parent
+         ON parent.id = invoices.parent_invoice_id
+        AND parent.user_id = invoices.user_id
        LEFT JOIN bizzibuddi_people AS people
          ON people.id = invoices.person_id
         AND people.user_id = invoices.user_id
@@ -1264,6 +1566,7 @@ function getInvoices(userId) {
     ...invoice,
     payments: getInvoicePayments(userId, invoice.id),
     paymentActivity: getInvoicePaymentActivity(userId, invoice.id),
+    lineItems: getInvoiceLineItems(userId, invoice.id),
   }));
 }
 
@@ -1282,15 +1585,181 @@ function nextInvoiceNumber(userId) {
   return prefix + Date.now().toString().slice(-8);
 }
 
-function createInvoice(userId, payload) {
-  const values = validateInvoicePayload(payload);
+function getInvoiceTaxSettings(userId) {
+  return getDatabase().prepare(
+    `SELECT tax_registered, tax_label, tax_rate_basis_points
+     FROM workspaces WHERE owner_user_id = ? ORDER BY created_at LIMIT 1`
+  ).get(userId) || { tax_registered: 0, tax_label: "GST", tax_rate_basis_points: 0 };
+}
+
+function replaceInvoiceLineItems(userId, invoiceId, lineItems, now) {
+  const database = getDatabase();
+  database.prepare(
+    "DELETE FROM bizzibuddi_invoice_line_items WHERE invoice_id = ? AND user_id = ?"
+  ).run(invoiceId, userId);
+  const insert = database.prepare(
+    `INSERT INTO bizzibuddi_invoice_line_items
+     (id, user_id, invoice_id, sort_order, description, quantity, rate_cents, line_total_cents, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  lineItems.forEach((item, index) => insert.run(
+    randomUUID(), userId, invoiceId, index, item.description, item.quantity,
+    item.rateCents, item.lineTotalCents, now, now
+  ));
+}
+
+function getWorkspaceBusinessDetails(userId) {
+  const workspace = getDatabase().prepare(
+    `SELECT name, business_type, terminology_json, business_phone, business_email,
+            business_address, business_website, tax_registered, tax_label,
+            tax_rate_basis_points, tax_registration_number
+     FROM workspaces WHERE owner_user_id = ? ORDER BY created_at LIMIT 1`
+  ).get(userId) || {};
+  const logoPath = businessLogoFilePath(userId);
+  let logoDataUrl = "";
+  if (existsSync(logoPath)) {
+    const image = readFileSync(logoPath);
+    const contentType = detectBusinessLogoType(image);
+    if (contentType && image.length <= BUSINESS_LOGO_MAX_BYTES) {
+      logoDataUrl = `data:${contentType};base64,${image.toString("base64")}`;
+    }
+  }
+  return {
+    name: workspace.name || "",
+    phone: workspace.business_phone || "",
+    email: workspace.business_email || "",
+    address: workspace.business_address || "",
+    website: workspace.business_website || "",
+    businessType: workspace.business_type || "general",
+    terminology: parseJsonObject(workspace.terminology_json),
+    taxRegistered: Number(workspace.tax_registered || 0) === 1,
+    taxLabel: workspace.tax_label || "GST",
+    taxRate: Number(workspace.tax_rate_basis_points || 0) / 100,
+    taxRegistrationNumber: workspace.tax_registration_number || "",
+    logoDataUrl,
+  };
+}
+
+function refreshDocumentBusinessDetails(userId) {
+  const database = getDatabase();
+  const businessDetails = getWorkspaceBusinessDetails(userId);
+  const paymentDetails = getWorkspacePaymentDetails(userId);
+  const now = new Date().toISOString();
+
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    const insertHistory = database.prepare(
+      `INSERT INTO bizzibuddi_document_profile_history
+       (id, user_id, document_type, document_id, document_number, document_status,
+        previous_business_details_json, previous_payment_details_json, captured_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+
+    const invoices = database.prepare(
+      `SELECT id, number, status, business_details_json, payment_details_json
+       FROM bizzibuddi_invoices WHERE user_id = ?`
+    ).all(userId);
+    const updateInvoice = database.prepare(
+      `UPDATE bizzibuddi_invoices
+       SET business_details_json = ?, payment_details_json = ?, updated_at = ?
+       WHERE id = ? AND user_id = ?`
+    );
+
+    for (const invoice of invoices) {
+      insertHistory.run(
+        randomUUID(), userId, "invoice", invoice.id, invoice.number || "",
+        invoice.status || "", invoice.business_details_json || "{}",
+        invoice.payment_details_json || "{}", now
+      );
+      updateInvoice.run(
+        JSON.stringify(businessDetails), JSON.stringify(paymentDetails),
+        now, invoice.id, userId
+      );
+    }
+
+    const quotes = database.prepare(
+      `SELECT id, number, status, data_json FROM bizzibuddi_quotes WHERE user_id = ?`
+    ).all(userId);
+    const updateQuote = database.prepare(
+      `UPDATE bizzibuddi_quotes SET data_json = ?, updated_at = ?
+       WHERE id = ? AND user_id = ?`
+    );
+
+    for (const row of quotes) {
+      let quote = {};
+      try { quote = JSON.parse(row.data_json || "{}"); } catch { quote = {}; }
+      const previousBusinessDetails = quote.businessDetails && typeof quote.businessDetails === "object"
+        ? quote.businessDetails : {};
+      const previousPaymentDetails = quote.paymentDetails && typeof quote.paymentDetails === "object"
+        ? quote.paymentDetails : {};
+      insertHistory.run(
+        randomUUID(), userId, "quote", row.id, row.number || quote.number || "",
+        row.status || quote.status || "", JSON.stringify(previousBusinessDetails),
+        JSON.stringify(previousPaymentDetails), now
+      );
+      quote.businessDetails = businessDetails;
+      quote.paymentDetails = paymentDetails;
+      updateQuote.run(JSON.stringify(quote), now, row.id, userId);
+    }
+
+    database.exec("COMMIT");
+    return {
+      updatedInvoices: invoices.length,
+      updatedQuotes: quotes.length,
+      archivedOriginalSnapshots: invoices.length + quotes.length,
+    };
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+function getWorkspacePaymentDetails(userId) {
+  const workspace = getDatabase().prepare(
+    `SELECT payment_bank_account_name, payment_bank_bsb, payment_bank_account_number,
+            payment_payid, payment_instructions, payment_methods_json
+     FROM workspaces WHERE owner_user_id = ? ORDER BY created_at LIMIT 1`
+  ).get(userId) || {};
+  return {
+    bankAccountName: workspace.payment_bank_account_name || "",
+    bsb: workspace.payment_bank_bsb || "",
+    accountNumber: workspace.payment_bank_account_number || "",
+    payId: workspace.payment_payid || "",
+    instructions: workspace.payment_instructions || "",
+    acceptedPaymentMethods: parseJsonArray(workspace.payment_methods_json, []),
+  };
+}
+
+function createInvoice(userId, payload, parentInvoiceId = null) {
+  const taxSettings = getInvoiceTaxSettings(userId);
+  const values = validateInvoicePayload(payload, taxSettings);
   const person = getInvoicePerson(userId, values.personId);
 
   if (!person) throw new Error("The selected person could not be found.");
-  const job = values.jobId ? getDatabase().prepare("SELECT id, title, person_id FROM bizzibuddi_jobs WHERE id = ? AND user_id = ?").get(values.jobId, userId) : null;
-  if (values.jobId && (!job || job.person_id !== person.id)) throw new Error("Choose a job linked to the selected client.");
+  const job = values.jobId ? getDatabase().prepare(
+    "SELECT id, title, person_id FROM bizzibuddi_jobs WHERE id = ? AND user_id = ?"
+  ).get(values.jobId, userId) : null;
+  if (values.jobId && (!job || job.person_id !== person.id)) {
+    throw new Error("Choose a job linked to the selected client.");
+  }
+
+  let parent = null;
+  if (parentInvoiceId) {
+    parent = getDatabase().prepare(
+      `SELECT id, person_id, job_id, status, payment_details_json, business_details_json FROM bizzibuddi_invoices
+       WHERE id = ? AND user_id = ?`
+    ).get(parentInvoiceId, userId);
+    if (!parent) throw new Error("The original invoice could not be found.");
+    if (parent.person_id !== person.id) throw new Error("A supplementary invoice must belong to the same client as the original invoice.");
+  }
 
   const now = new Date().toISOString();
+  const paymentDetails = parent
+    ? parseJsonObject(parent.payment_details_json)
+    : getWorkspacePaymentDetails(userId);
+  const businessDetails = parent
+    ? parseJsonObject(parent.business_details_json)
+    : getWorkspaceBusinessDetails(userId);
   const requestedStatus = String(payload?.status || "Draft").trim();
   if (!["Draft", "Issued"].includes(requestedStatus)) {
     throw new Error("New invoices can only be saved as Draft or Issued.");
@@ -1305,50 +1774,95 @@ function createInvoice(userId, payload) {
     status: requestedStatus,
     issue_date: values.issueDate,
     due_date: values.dueDate,
+    payment_terms_mode: values.paymentTermsMode,
+    payment_terms_days: values.paymentTermsDays,
+    show_quantity: Number(Boolean(payload?.showQuantity)),
+    show_rate: Number(Boolean(payload?.showRate)),
+    payment_details_json: JSON.stringify(paymentDetails),
+    business_details_json: JSON.stringify(businessDetails),
     description: values.description,
-    job_id: job?.id || null,
+    job_id: job?.id || parent?.job_id || null,
     job_title: job?.title || "",
     notes: values.notes,
+    subtotal_cents: values.subtotalCents,
+    tax_label: values.taxLabel,
+    tax_rate_basis_points: values.taxRateBasisPoints,
+    tax_amount_cents: values.taxAmountCents,
+    parent_invoice_id: parent?.id || null,
     created_at: now,
     updated_at: now,
   };
 
-  getDatabase()
-    .prepare(
+  const database = getDatabase();
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    database.prepare(
       `INSERT INTO bizzibuddi_invoices (
-        id, user_id, person_id, number, amount, status,
-        issue_date, due_date, description, job_id, notes, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
-      invoice.id,
-      invoice.user_id,
-      invoice.person_id,
-      invoice.number,
-      invoice.amount,
-      invoice.status,
-      invoice.issue_date,
-      invoice.due_date,
-      invoice.description,
-      invoice.job_id,
-      invoice.notes,
-      invoice.created_at,
-      invoice.updated_at
+        id, user_id, person_id, number, amount, status, issue_date, due_date,
+        description, job_id, notes, subtotal_cents, tax_label,
+        tax_rate_basis_points, tax_amount_cents, parent_invoice_id, payment_details_json,
+        business_details_json, payment_terms_mode, payment_terms_days, show_quantity, show_rate, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      invoice.id, invoice.user_id, invoice.person_id, invoice.number, invoice.amount,
+      invoice.status, invoice.issue_date, invoice.due_date, invoice.description,
+      invoice.job_id, invoice.notes, invoice.subtotal_cents, invoice.tax_label,
+      invoice.tax_rate_basis_points, invoice.tax_amount_cents,
+      invoice.parent_invoice_id, invoice.payment_details_json, invoice.business_details_json, invoice.payment_terms_mode,
+      invoice.payment_terms_days, Number(Boolean(payload?.showQuantity)), Number(Boolean(payload?.showRate)), invoice.created_at, invoice.updated_at
     );
+    if (values.hasLineItems) {
+      replaceInvoiceLineItems(userId, invoice.id, values.lineItems, now);
+    }
+    database.exec("COMMIT");
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
 
   return toInvoice({
     ...invoice,
     person_name: person.name,
     amount_paid: 0,
     payments: [],
+    paymentActivity: [],
+    lineItems: values.lineItems.map((item) => ({
+      id: null, description: item.description, quantity: item.quantity,
+      rate: fromCents(item.rateCents), lineTotal: fromCents(item.lineTotalCents),
+    })),
   });
+}
+
+function createSupplementaryInvoice(userId, invoiceId, payload) {
+  const original = getDatabase().prepare(
+    `SELECT id, person_id, job_id, status
+     FROM bizzibuddi_invoices WHERE id = ? AND user_id = ?`
+  ).get(invoiceId, userId);
+  if (!original) return null;
+  if (String(original.status) === "Draft") {
+    throw new Error("Issue the original invoice before creating a supplementary invoice.");
+  }
+  const childPayload = {
+    ...payload,
+    personId: original.person_id,
+    jobId: payload?.jobId || original.job_id || "",
+  };
+  return createInvoice(userId, childPayload, original.id);
 }
 
 function updateInvoice(userId, invoiceId, payload) {
   const database = getDatabase();
-  const values = validateInvoicePayload(payload);
+  const values = validateInvoicePayload(payload, getInvoiceTaxSettings(userId));
   const person = getInvoicePerson(userId, values.personId);
   if (!person) throw new Error("The selected person could not be found.");
+  const job = values.jobId
+    ? getDatabase().prepare(
+        "SELECT id, person_id FROM bizzibuddi_jobs WHERE id = ? AND user_id = ?"
+      ).get(values.jobId, userId)
+    : null;
+  if (values.jobId && (!job || job.person_id !== person.id)) {
+    throw new Error("Choose a job linked to the selected client.");
+  }
 
   // Lock the invoice and its payment total together so a concurrent payment
   // cannot make the saved invoice total lower than the amount actually paid.
@@ -1362,20 +1876,42 @@ function updateInvoice(userId, invoiceId, payload) {
       return null;
     }
 
+    // Editing document content must not be blocked solely because the invoice
+    // has been issued. Financial safeguards below still prevent reducing the
+    // total below payments already recorded; payment rows are never changed.
+
     const paid = getInvoicePaymentTotal(userId, invoiceId);
     if (calculatedMoneyCents(values.amount) < calculatedMoneyCents(paid)) {
       throw new Error("The invoice total cannot be less than payments already recorded.");
     }
 
     const now = new Date().toISOString();
-    const status = String(existing.status) === "Draft"
-      ? "Draft"
-      : getInvoiceStatus(values.amount, paid, "Issued", values.dueDate);
+    // Preserve the stored lifecycle state. The public status is derived from
+    // payments and due date by toInvoice(); editing text/lines must not reissue it.
+    const status = String(existing.status || "Draft");
     database.prepare(
       `UPDATE bizzibuddi_invoices
-       SET person_id = ?, amount = ?, status = ?, issue_date = ?, due_date = ?, description = ?, updated_at = ?
+       SET person_id = ?, amount = ?, status = ?, issue_date = ?, due_date = ?,
+           payment_terms_mode = ?, payment_terms_days = ?, show_quantity = ?, show_rate = ?, description = ?,
+           subtotal_cents = ?, tax_label = ?, tax_rate_basis_points = ?, tax_amount_cents = ?,
+           job_id = ?, notes = ?, updated_at = ?
        WHERE id = ? AND user_id = ?`
-    ).run(values.personId, values.amount, status, values.issueDate, values.dueDate, values.description, now, invoiceId, userId);
+    ).run(
+      values.personId, values.amount, status, values.issueDate, values.dueDate,
+      values.paymentTermsMode, values.paymentTermsDays, Number(Boolean(payload?.showQuantity)), Number(Boolean(payload?.showRate)), values.description, values.subtotalCents, values.taxLabel,
+      values.taxRateBasisPoints, values.taxAmountCents, values.jobId || null,
+      values.notes, now, invoiceId, userId
+    );
+    if (values.hasLineItems) {
+      replaceInvoiceLineItems(userId, invoiceId, values.lineItems, now);
+    } else {
+      const existingLineItems = database.prepare(
+        "SELECT COUNT(*) AS count FROM bizzibuddi_invoice_line_items WHERE invoice_id = ? AND user_id = ?"
+      ).get(invoiceId, userId);
+      if (Number(existingLineItems?.count || 0) > 0) {
+        throw new Error("This invoice contains line items. Reopen it with the line-item editor to make changes.");
+      }
+    }
 
     const row = database.prepare(
       `SELECT invoices.*, people.name AS person_name,
@@ -1389,6 +1925,7 @@ function updateInvoice(userId, invoiceId, payload) {
       ...row,
       payments: getInvoicePayments(userId, invoiceId),
       paymentActivity: getInvoicePaymentActivity(userId, invoiceId),
+      lineItems: getInvoiceLineItems(userId, invoiceId),
     });
     database.exec("COMMIT");
     return result;
@@ -1411,6 +1948,13 @@ function deleteInvoice(userId, invoiceId) {
     if (!invoice) {
       database.exec("ROLLBACK");
       return null;
+    }
+
+    const supplementaryCount = database.prepare(
+      "SELECT COUNT(*) AS count FROM bizzibuddi_invoices WHERE parent_invoice_id = ? AND user_id = ?"
+    ).get(invoiceId, userId);
+    if (Number(supplementaryCount?.count || 0) > 0) {
+      throw new Error("This invoice has supplementary invoices linked to it and cannot be deleted.");
     }
 
     const paymentCount = database.prepare(
@@ -1485,6 +2029,7 @@ function issueInvoice(userId, invoiceId) {
       .get(invoiceId, userId),
     payments: getInvoicePayments(userId, invoiceId),
     paymentActivity: getInvoicePaymentActivity(userId, invoiceId),
+    lineItems: getInvoiceLineItems(userId, invoiceId),
   });
 }
 
@@ -1620,9 +2165,9 @@ function recordInvoicePayment(userId, invoiceId, payload = {}) {
       detail:
         `${formatPaymentAuditCurrency(amount)} ` +
         `${paymentType.toLowerCase()} recorded on ` +
-        `${invoice.number || invoiceId} · ` +
-        `${formatPaymentAuditDate(date)} · ${method}` +
-        `${description ? " · " + description : ""}.`,
+        `${invoice.number || invoiceId} Â· ` +
+        `${formatPaymentAuditDate(date)} Â· ${method}` +
+        `${description ? " Â· " + description : ""}.`,
       sourceKey:
         `finance-${paymentType.toLowerCase()}:recorded:${payment.id}:${invoiceId}`,
     });
@@ -1936,7 +2481,7 @@ function deleteInvoicePayment(userId, paymentId) {
     createAutomationEvent(userId, {
       type: "finance-payment-removed",
       title: `${paymentType} removed`,
-      detail: `${formatPaymentAuditCurrency(Number(payment.amount) || 0)} ${paymentType.toLowerCase()} removed from ${invoice.number || payment.invoice_id} · ${formatPaymentAuditDate(payment.date)} · ${payment.method || "Other"}${payment.description ? " · " + payment.description : ""}.`,
+      detail: `${formatPaymentAuditCurrency(Number(payment.amount) || 0)} ${paymentType.toLowerCase()} removed from ${invoice.number || payment.invoice_id} Â· ${formatPaymentAuditDate(payment.date)} Â· ${payment.method || "Other"}${payment.description ? " Â· " + payment.description : ""}.`,
       sourceKey: `finance-payment:removed:${payment.invoice_id}:${paymentId}:${now}`,
     });
 
@@ -2215,8 +2760,8 @@ function recordJobPayment(userId, jobId, payload = {}) {
       title: isRefund ? "Job refund recorded" : "Job payment recorded",
       detail:
         `${formatPaymentAuditCurrency(values.amount)} ${values.paymentType.toLowerCase()} ` +
-        `recorded for ${job.title || jobId} · ${formatPaymentAuditDate(values.date)} · ${values.method}` +
-        `${values.description ? " · " + values.description : ""}.`,
+        `recorded for ${job.title || jobId} Â· ${formatPaymentAuditDate(values.date)} Â· ${values.method}` +
+        `${values.description ? " Â· " + values.description : ""}.`,
       sourceKey: `finance-job-payment:recorded:${payment.id}:${jobId}`,
       jobId,
     });
@@ -2408,8 +2953,8 @@ function deleteJobPayment(userId, jobId, paymentId) {
       title: `${paymentType} removed`,
       detail:
         `${formatPaymentAuditCurrency(Number(payment.amount) || 0)} ${paymentType.toLowerCase()} ` +
-        `removed from ${payment.job_title || jobId} · ${formatPaymentAuditDate(payment.date)} · ${payment.method || "Other"}` +
-        `${payment.description ? " · " + payment.description : ""}.`,
+        `removed from ${payment.job_title || jobId} Â· ${formatPaymentAuditDate(payment.date)} Â· ${payment.method || "Other"}` +
+        `${payment.description ? " Â· " + payment.description : ""}.`,
       sourceKey: `finance-job-payment:removed:${jobId}:${paymentId}:${now}`,
       jobId,
     });
@@ -2513,11 +3058,11 @@ function createExpense(userId, payload = {}) {
       formatPaymentAuditCurrency(expense.amount) +
       " expense recorded on " +
       formatPaymentAuditDate(expense.date) +
-      " · " +
+      " Â· " +
       expense.category +
-      " · " +
+      " Â· " +
       expense.method +
-      (expense.description ? " · " + expense.description : "") +
+      (expense.description ? " Â· " + expense.description : "") +
       ".",
     sourceKey: "finance-expense:recorded:" + expense.id,
   });
@@ -2544,7 +3089,7 @@ function updateExpense(userId, expenseId, payload = {}) {
     changes.push(
       "Amount " +
       formatPaymentAuditCurrency(Number(existing.amount) || 0) +
-      " → " +
+      " â†’ " +
       formatPaymentAuditCurrency(values.amount)
     );
   }
@@ -2553,7 +3098,7 @@ function updateExpense(userId, expenseId, payload = {}) {
     changes.push(
       "Date " +
       formatPaymentAuditDate(existing.date) +
-      " → " +
+      " â†’ " +
       formatPaymentAuditDate(values.date)
     );
   }
@@ -2562,7 +3107,7 @@ function updateExpense(userId, expenseId, payload = {}) {
     changes.push(
       "Category " +
       String(existing.category || "Other") +
-      " → " +
+      " â†’ " +
       values.category
     );
   }
@@ -2571,7 +3116,7 @@ function updateExpense(userId, expenseId, payload = {}) {
     changes.push(
       "Method " +
       String(existing.method || "Other") +
-      " → " +
+      " â†’ " +
       values.method
     );
   }
@@ -2579,9 +3124,9 @@ function updateExpense(userId, expenseId, payload = {}) {
   if (String(existing.description || "") !== values.description) {
     changes.push(
       "Description " +
-      (String(existing.description || "") || "—") +
-      " → " +
-      (values.description || "—")
+      (String(existing.description || "") || "â€”") +
+      " â†’ " +
+      (values.description || "â€”")
     );
   }
 
@@ -2608,7 +3153,7 @@ function updateExpense(userId, expenseId, payload = {}) {
     createAutomationEvent(userId, {
       type: "finance-expense-updated",
       title: "Expense updated",
-      detail: changes.join(" · ") + ".",
+      detail: changes.join(" Â· ") + ".",
       sourceKey: "finance-expense:updated:" + expenseId + ":" + now,
     });
   }
@@ -2650,11 +3195,11 @@ function deleteExpense(userId, expenseId) {
       formatPaymentAuditCurrency(Number(expense.amount) || 0) +
       " expense removed from " +
       formatPaymentAuditDate(expense.date) +
-      " · " +
+      " Â· " +
       String(expense.category || "Other") +
-      " · " +
+      " Â· " +
       String(expense.method || "Other") +
-      (expense.description ? " · " + expense.description : "") +
+      (expense.description ? " Â· " + expense.description : "") +
       ".",
     sourceKey: "finance-expense:removed:" + expenseId + ":" + new Date().toISOString(),
   });
@@ -3199,7 +3744,7 @@ function saveProductionRecord(userId, payload) {
     createAutomationEvent(userId, {
       type: "job-production-stage-changed",
       title: "Production stage changed",
-      detail: job.title + ": " + existing.stage + " → " + values.stage + ".",
+      detail: job.title + ": " + existing.stage + " â†’ " + values.stage + ".",
       sourceKey: "job-production-stage:" + job.id + ":" + existing.stage + ":" + values.stage + ":" + now,
       jobId: job.id,
     });
@@ -3246,7 +3791,7 @@ function updateProductionRecord(userId, recordId, payload) {
     createAutomationEvent(userId, {
       type: "job-production-stage-changed",
       title: "Production stage changed",
-      detail: job.title + ": " + existing.stage + " → " + values.stage + ".",
+      detail: job.title + ": " + existing.stage + " â†’ " + values.stage + ".",
       sourceKey: "job-production-stage:" + job.id + ":" + existing.stage + ":" + values.stage + ":" + now,
       jobId: job.id,
     });
@@ -3262,14 +3807,25 @@ function deleteProductionRecord(userId, recordId) {
 
 function toProductionTimeEntry(row) {
   if (!row) return null;
+  const durationSeconds = Number(row.duration_seconds || 0);
+  const hourlyRateCents = row.hourly_rate_cents == null
+    ? null
+    : Number(row.hourly_rate_cents);
+  const labourValueCents = hourlyRateCents === null
+    ? null
+    : Math.round((durationSeconds * hourlyRateCents) / 3600);
+
   return {
     id: row.id,
     jobId: row.job_id,
     jobTitle: row.job_title || "",
     startedAt: row.started_at,
     stoppedAt: row.stopped_at || null,
-    durationSeconds: Number(row.duration_seconds || 0),
+    durationSeconds,
     notes: row.notes || "",
+    hourlyRate: hourlyRateCents === null ? null : fromCents(hourlyRateCents),
+    currencyCode: row.currency_code || "AUD",
+    labourValue: labourValueCents === null ? null : fromCents(labourValueCents),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -3279,13 +3835,30 @@ function getProductionTimeEntries(userId) {
   return getDatabase()
     .prepare(
       `SELECT id, job_id, job_title, started_at, stopped_at, duration_seconds,
-              notes, created_at, updated_at
+              notes, hourly_rate_cents, currency_code, created_at, updated_at
        FROM bizzibuddi_production_time_entries
        WHERE user_id = ?
        ORDER BY started_at DESC`
     )
     .all(userId)
     .map(toProductionTimeEntry);
+}
+
+function getEffectiveHourlyRateCents(userId, jobId) {
+  const database = getDatabase();
+  const job = database
+    .prepare("SELECT hourly_rate_cents FROM bizzibuddi_jobs WHERE id = ? AND user_id = ?")
+    .get(jobId, userId);
+  if (!job) throw new Error("The selected production job could not be found.");
+  if (job.hourly_rate_cents !== null && job.hourly_rate_cents !== undefined) {
+    return Number(job.hourly_rate_cents);
+  }
+  const workspace = database
+    .prepare("SELECT default_hourly_rate_cents FROM workspaces WHERE owner_user_id = ? ORDER BY created_at LIMIT 1")
+    .get(userId);
+  return workspace?.default_hourly_rate_cents == null
+    ? null
+    : Number(workspace.default_hourly_rate_cents);
 }
 
 function startProductionTimeEntry(userId, payload) {
@@ -3302,7 +3875,7 @@ function startProductionTimeEntry(userId, payload) {
   const active = database
     .prepare(
       `SELECT id, job_id, job_title, started_at, stopped_at, duration_seconds,
-              notes, created_at, updated_at
+              notes, hourly_rate_cents, currency_code, created_at, updated_at
        FROM bizzibuddi_production_time_entries
        WHERE user_id = ? AND stopped_at IS NULL
        LIMIT 1`
@@ -3314,6 +3887,7 @@ function startProductionTimeEntry(userId, payload) {
   }
 
   const now = new Date().toISOString();
+  const hourlyRateCents = getEffectiveHourlyRateCents(userId, jobId);
   const entry = {
     id: randomUUID(),
     user_id: userId,
@@ -3323,6 +3897,8 @@ function startProductionTimeEntry(userId, payload) {
     stopped_at: null,
     duration_seconds: 0,
     notes: String(payload?.notes || "").trim().slice(0, 500),
+    hourly_rate_cents: hourlyRateCents,
+    currency_code: "AUD",
     created_at: now,
     updated_at: now,
   };
@@ -3331,20 +3907,14 @@ function startProductionTimeEntry(userId, payload) {
     .prepare(
       `INSERT INTO bizzibuddi_production_time_entries (
         id, user_id, job_id, job_title, started_at, stopped_at,
-        duration_seconds, notes, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        duration_seconds, notes, hourly_rate_cents, currency_code, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
-      entry.id,
-      entry.user_id,
-      entry.job_id,
-      entry.job_title,
-      entry.started_at,
-      entry.stopped_at,
-      entry.duration_seconds,
-      entry.notes,
-      entry.created_at,
-      entry.updated_at
+      entry.id, entry.user_id, entry.job_id, entry.job_title,
+      entry.started_at, entry.stopped_at, entry.duration_seconds,
+      entry.notes, entry.hourly_rate_cents, entry.currency_code,
+      entry.created_at, entry.updated_at
     );
 
   createAutomationEvent(userId, {
@@ -3363,7 +3933,7 @@ function stopProductionTimeEntry(userId, entryId) {
   const existing = database
     .prepare(
       `SELECT id, job_id, job_title, started_at, stopped_at, duration_seconds,
-              notes, created_at, updated_at
+              notes, hourly_rate_cents, currency_code, created_at, updated_at
        FROM bizzibuddi_production_time_entries
        WHERE id = ? AND user_id = ?`
     )
@@ -3385,13 +3955,7 @@ function stopProductionTimeEntry(userId, entryId) {
        SET stopped_at = ?, duration_seconds = ?, updated_at = ?
        WHERE id = ? AND user_id = ?`
     )
-    .run(
-      updatedAt,
-      durationSeconds,
-      updatedAt,
-      entryId,
-      userId
-    );
+    .run(updatedAt, durationSeconds, updatedAt, entryId, userId);
 
   createAutomationEvent(userId, {
     type: "job-production-time-stopped",
@@ -3405,12 +3969,116 @@ function stopProductionTimeEntry(userId, entryId) {
     database
       .prepare(
         `SELECT id, job_id, job_title, started_at, stopped_at, duration_seconds,
-                notes, created_at, updated_at
+                notes, hourly_rate_cents, currency_code, created_at, updated_at
          FROM bizzibuddi_production_time_entries
          WHERE id = ? AND user_id = ?`
       )
       .get(entryId, userId)
   );
+}
+
+function createManualProductionTimeEntry(userId, payload) {
+  const jobId = String(payload?.jobId || "").trim();
+  const date = String(payload?.date || "").trim();
+  const hours = Number(payload?.durationHours);
+  const notes = String(payload?.notes || "").trim().slice(0, 500);
+  if (!jobId) throw new Error("Select a job for this time entry.");
+  if (!isValidDateString(date)) throw new Error("Enter a valid date for this time entry.");
+  if (!Number.isFinite(hours) || hours <= 0 || hours > 1000) {
+    throw new Error("Time must be greater than zero and no more than 1,000 hours.");
+  }
+
+  const database = getDatabase();
+  const job = database
+    .prepare("SELECT id, title FROM bizzibuddi_jobs WHERE id = ? AND user_id = ?")
+    .get(jobId, userId);
+  if (!job) throw new Error("The selected job could not be found.");
+
+  const activeTimer = database.prepare(
+    "SELECT id FROM bizzibuddi_production_time_entries WHERE user_id = ? AND stopped_at IS NULL LIMIT 1"
+  ).get(userId);
+  if (activeTimer) {
+    throw new Error("Stop the active production timer before adding a manual time entry.");
+  }
+
+  const durationSeconds = Math.round(hours * 3600);
+  const startedAt = new Date(`${date}T12:00:00.000Z`);
+  const stoppedAt = new Date(startedAt.getTime() + durationSeconds * 1000);
+  const now = new Date().toISOString();
+  const entry = {
+    id: randomUUID(),
+    user_id: userId,
+    job_id: job.id,
+    job_title: job.title || "Untitled job",
+    started_at: startedAt.toISOString(),
+    stopped_at: stoppedAt.toISOString(),
+    duration_seconds: durationSeconds,
+    notes,
+    hourly_rate_cents: getEffectiveHourlyRateCents(userId, jobId),
+    currency_code: "AUD",
+    created_at: now,
+    updated_at: now,
+  };
+
+  database.prepare(
+    `INSERT INTO bizzibuddi_production_time_entries (
+      id, user_id, job_id, job_title, started_at, stopped_at, duration_seconds,
+      notes, hourly_rate_cents, currency_code, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    entry.id, entry.user_id, entry.job_id, entry.job_title, entry.started_at,
+    entry.stopped_at, entry.duration_seconds, entry.notes, entry.hourly_rate_cents,
+    entry.currency_code, entry.created_at, entry.updated_at
+  );
+
+  return toProductionTimeEntry(entry);
+}
+
+function updateProductionTimeEntry(userId, entryId, payload) {
+  const database = getDatabase();
+  const existing = database.prepare(
+    `SELECT id, job_id, job_title, started_at, stopped_at, duration_seconds,
+            notes, hourly_rate_cents, currency_code, created_at, updated_at
+     FROM bizzibuddi_production_time_entries
+     WHERE id = ? AND user_id = ?`
+  ).get(entryId, userId);
+  if (!existing || !existing.stopped_at) return null;
+
+  const date = String(payload?.date || existing.started_at.slice(0, 10)).trim();
+  const hours = Number(payload?.durationHours);
+  const notes = String(payload?.notes ?? existing.notes ?? "").trim().slice(0, 500);
+  if (!isValidDateString(date)) throw new Error("Enter a valid date for this time entry.");
+  if (!Number.isFinite(hours) || hours <= 0 || hours > 1000) {
+    throw new Error("Time must be greater than zero and no more than 1,000 hours.");
+  }
+
+  const durationSeconds = Math.round(hours * 3600);
+  const startedAt = new Date(`${date}T12:00:00.000Z`);
+  const stoppedAt = new Date(startedAt.getTime() + durationSeconds * 1000);
+  const updatedAt = new Date().toISOString();
+  database.prepare(
+    `UPDATE bizzibuddi_production_time_entries
+     SET started_at = ?, stopped_at = ?, duration_seconds = ?, notes = ?, updated_at = ?
+     WHERE id = ? AND user_id = ? AND stopped_at IS NOT NULL`
+  ).run(
+    startedAt.toISOString(), stoppedAt.toISOString(), durationSeconds,
+    notes, updatedAt, entryId, userId
+  );
+
+  return toProductionTimeEntry(database.prepare(
+    `SELECT id, job_id, job_title, started_at, stopped_at, duration_seconds,
+            notes, hourly_rate_cents, currency_code, created_at, updated_at
+     FROM bizzibuddi_production_time_entries
+     WHERE id = ? AND user_id = ?`
+  ).get(entryId, userId));
+}
+
+function deleteProductionTimeEntry(userId, entryId) {
+  const result = getDatabase().prepare(
+    `DELETE FROM bizzibuddi_production_time_entries
+     WHERE id = ? AND user_id = ? AND stopped_at IS NOT NULL`
+  ).run(entryId, userId);
+  return Boolean(result.changes);
 }
 
 function formatProductionDuration(totalSeconds) {
@@ -4221,12 +4889,12 @@ function getCustomFieldDefinitions(userId, entityType = "") {
   }));
 }
 
-function parseJsonArray(value) {
+function parseJsonArray(value, fallback = []) {
   try {
     const parsed = JSON.parse(String(value || "[]"));
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? parsed : fallback;
   } catch {
-    return [];
+    return fallback;
   }
 }
 
@@ -4406,6 +5074,98 @@ function sendBusinessLogo(response, buffer, contentType) {
     "Content-Security-Policy": "default-src 'none'; sandbox",
   });
   response.end(buffer);
+}
+
+export
+function normalizeBizziBuddiQuote(payload, existing = null) {
+  const source = payload?.quote && typeof payload.quote === "object"
+    ? payload.quote
+    : payload;
+  if (!source || typeof source !== "object" || Array.isArray(source)) {
+    throw new Error("A valid quote is required.");
+  }
+  const quote = { ...source };
+  const number = String(quote.number || quote.quoteNumber || "").trim();
+  const issueDate = String(quote.issueDate || quote.date || "").trim();
+  const requestedValidUntil = String(quote.validUntil || quote.expiryDate || "").trim();
+  const expiryMode = ["days", "manual", "none"].includes(String(quote.expiryMode || ""))
+    ? String(quote.expiryMode)
+    : (requestedValidUntil ? "manual" : "none");
+  const rawExpiryDays = Number(quote.expiryDays ?? 14);
+  if (!Number.isFinite(rawExpiryDays) || rawExpiryDays < 0 || rawExpiryDays > 3650) {
+    throw new Error("Quote expiry must be between 0 and 3650 days.");
+  }
+  const expiryDays = Math.round(rawExpiryDays);
+  let validUntil = requestedValidUntil;
+  if (expiryMode === "none") validUntil = "";
+  if (expiryMode === "days") {
+    const [year, month, day] = issueDate.split("-").map(Number);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(issueDate)) {
+      validUntil = new Date(Date.UTC(year, month - 1, day + expiryDays)).toISOString().slice(0, 10);
+    }
+  }
+  const status = String(quote.status || "Draft").trim();
+  const personId = String(quote.personId || quote.clientId || "").trim();
+  const jobId = String(quote.jobId || "").trim();
+  const amount = Number(quote.total ?? quote.amount ?? 0);
+  if (!number || number.length > 80) throw new Error("Quote number is required and must be 80 characters or fewer.");
+  if (!issueDate || !/^\d{4}-\d{2}-\d{2}$/.test(issueDate)) throw new Error("A valid quote issue date is required.");
+  if (!Number.isFinite(amount) || amount < 0 || Math.round(amount * 100) !== amount * 100) throw new Error("Quote total must be a valid amount with no more than two decimal places.");
+  if (! ["Draft", "Sent", "Accepted", "Declined", "Expired"].includes(status)) throw new Error("Please choose a valid quote status.");
+  return { ...quote, id: existing?.id || String(quote.id || randomUUID()), number, issueDate, validUntil, expiryMode, expiryDays, status, personId: personId || null, clientId: personId || null, jobId: jobId || null, total: amount, amount };
+}
+
+function getBizziBuddiQuotes(userId, filters = {}) {
+  const clauses = ["user_id = ?"];
+  const values = [userId];
+  if (filters.personId) { clauses.push("person_id = ?"); values.push(filters.personId); }
+  if (filters.jobId) { clauses.push("job_id = ?"); values.push(filters.jobId); }
+  return getDatabase().prepare(
+    `SELECT id, person_id, job_id, data_json, created_at, updated_at
+     FROM bizzibuddi_quotes WHERE ${clauses.join(" AND ")}
+     ORDER BY issue_date DESC, created_at DESC`
+  ).all(...values).map((row) => {
+    let data = {};
+    try { data = JSON.parse(row.data_json || "{}"); } catch { data = {}; }
+    return { ...data, id: row.id, personId: row.person_id, clientId: row.person_id, jobId: row.job_id, createdAt: row.created_at, updatedAt: row.updated_at };
+  });
+}
+
+function saveBizziBuddiQuote(userId, payload, quoteId = null) {
+  const database = getDatabase();
+  const existing = quoteId
+    ? database.prepare("SELECT id, data_json FROM bizzibuddi_quotes WHERE id = ? AND user_id = ?").get(quoteId, userId)
+    : null;
+  if (quoteId && !existing) return null;
+  const quote = normalizeBizziBuddiQuote(payload, existing);
+  let previousQuote = {};
+  try { previousQuote = JSON.parse(existing?.data_json || "{}"); } catch { previousQuote = {}; }
+  // Every explicit quote save captures the current customer-facing business
+  // identity and payment instructions. Quote pricing, terms and line items are
+  // still taken exclusively from the submitted quote payload.
+  quote.paymentDetails = getWorkspacePaymentDetails(userId);
+  quote.businessDetails = getWorkspaceBusinessDetails(userId);
+  if (quote.personId && !getPersonForUser(userId, quote.personId)) throw new Error("The selected client could not be found in this account.");
+  if (quote.jobId) {
+    const job = database.prepare("SELECT id, person_id FROM bizzibuddi_jobs WHERE id = ? AND user_id = ?").get(quote.jobId, userId);
+    if (!job) throw new Error("The selected job could not be found in this account.");
+    if (quote.personId && job.person_id && job.person_id !== quote.personId) throw new Error("The selected job does not belong to the selected client.");
+  }
+  const now = new Date().toISOString();
+  const json = JSON.stringify(quote);
+  const amountCents = Math.round(Number(quote.total || 0) * 100);
+  if (existing) {
+    database.prepare(`UPDATE bizzibuddi_quotes SET person_id = ?, job_id = ?, number = ?, amount_cents = ?, status = ?, issue_date = ?, valid_until = ?, data_json = ?, updated_at = ? WHERE id = ? AND user_id = ?`)
+      .run(quote.personId, quote.jobId, quote.number, amountCents, quote.status, quote.issueDate, quote.validUntil, json, now, quote.id, userId);
+  } else {
+    database.prepare(`INSERT INTO bizzibuddi_quotes (id, user_id, person_id, job_id, number, amount_cents, status, issue_date, valid_until, data_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(quote.id, userId, quote.personId, quote.jobId, quote.number, amountCents, quote.status, quote.issueDate, quote.validUntil, json, now, now);
+  }
+  return getBizziBuddiQuotes(userId).find((item) => item.id === quote.id) || { ...quote, updatedAt: now };
+}
+
+function deleteBizziBuddiQuote(userId, quoteId) {
+  return getDatabase().prepare("DELETE FROM bizzibuddi_quotes WHERE id = ? AND user_id = ?").run(quoteId, userId).changes > 0;
 }
 
 export async function handleBizziBuddiAuthRequest(request, response) {
@@ -4782,6 +5542,21 @@ export async function handleBizziBuddiAuthRequest(request, response) {
       return true;
     }
 
+    if (url.pathname === "/api/bizzibuddi/auth/production/time" && request.method === "POST") {
+      const user = getSessionUser(request);
+      if (!user) {
+        sendJson(response, 401, { ok: false, authenticated: false, error: "Authentication required." });
+        return true;
+      }
+      const payload = await readJsonBody(request);
+      sendJson(response, 201, {
+        ok: true,
+        authenticated: true,
+        entry: createManualProductionTimeEntry(user.id, payload),
+      });
+      return true;
+    }
+
     if (url.pathname === "/api/bizzibuddi/auth/production/time/start" && request.method === "POST") {
       const user = getSessionUser(request);
       if (!user) {
@@ -4819,6 +5594,39 @@ export async function handleBizziBuddiAuthRequest(request, response) {
         return true;
       }
 
+      sendJson(response, 200, { ok: true, authenticated: true, entry });
+      return true;
+    }
+
+    if (url.pathname.startsWith("/api/bizzibuddi/auth/production/time/") &&
+        (request.method === "PUT" || request.method === "DELETE")) {
+      const entryId = decodeURIComponent(
+        url.pathname.slice("/api/bizzibuddi/auth/production/time/".length)
+      ).trim();
+      if (!entryId || entryId.endsWith("/stop")) {
+        sendJson(response, 404, { ok: false, error: "Production time entry not found." });
+        return true;
+      }
+      const user = getSessionUser(request);
+      if (!user) {
+        sendJson(response, 401, { ok: false, authenticated: false, error: "Authentication required." });
+        return true;
+      }
+      if (request.method === "DELETE") {
+        const deleted = deleteProductionTimeEntry(user.id, entryId);
+        if (!deleted) {
+          sendJson(response, 404, { ok: false, error: "Completed production time entry not found." });
+          return true;
+        }
+        sendJson(response, 200, { ok: true, authenticated: true, id: entryId });
+        return true;
+      }
+      const payload = await readJsonBody(request);
+      const entry = updateProductionTimeEntry(user.id, entryId, payload);
+      if (!entry) {
+        sendJson(response, 404, { ok: false, error: "Completed production time entry not found." });
+        return true;
+      }
       sendJson(response, 200, { ok: true, authenticated: true, entry });
       return true;
     }
@@ -5069,6 +5877,31 @@ export async function handleBizziBuddiAuthRequest(request, response) {
         });
         return true;
       }
+    }
+
+    if (url.pathname.startsWith("/api/bizzibuddi/auth/invoices/") &&
+        url.pathname.endsWith("/supplementary") &&
+        request.method === "POST") {
+      const invoiceId = decodeURIComponent(
+        url.pathname.slice("/api/bizzibuddi/auth/invoices/".length, -"/supplementary".length)
+      ).replace(/\/$/, "").trim();
+      if (!invoiceId || invoiceId.includes("/")) {
+        sendJson(response, 404, { ok: false, error: "Invoice not found." });
+        return true;
+      }
+      const user = getSessionUser(request);
+      if (!user) {
+        sendJson(response, 401, { ok: false, authenticated: false, error: "Authentication required." });
+        return true;
+      }
+      const payload = await readJsonBody(request);
+      const invoice = createSupplementaryInvoice(user.id, invoiceId, payload);
+      if (!invoice) {
+        sendJson(response, 404, { ok: false, error: "Invoice not found." });
+        return true;
+      }
+      sendJson(response, 201, { ok: true, authenticated: true, invoice });
+      return true;
     }
 
     if (url.pathname.startsWith("/api/bizzibuddi/auth/invoices/") &&
@@ -5898,8 +6731,24 @@ export async function handleBizziBuddiAuthRequest(request, response) {
           authenticated: true,
           profile: {
             business: account.business,
+            businessPhone: account.businessPhone,
+            businessEmail: account.businessEmail,
+            businessAddress: account.businessAddress,
+            businessWebsite: account.businessWebsite,
+            paymentBankAccountName: account.paymentBankAccountName,
+            paymentBankBsb: account.paymentBankBsb,
+            paymentBankAccountNumber: account.paymentBankAccountNumber,
+            paymentPayId: account.paymentPayId,
+            paymentInstructions: account.paymentInstructions,
+            acceptedPaymentMethods: account.acceptedPaymentMethods,
             businessType: account.businessType,
             terminology: account.terminology,
+            defaultHourlyRate: account.defaultHourlyRate,
+            defaultChargeOutHourlyRate: account.defaultChargeOutHourlyRate,
+            taxRegistered: account.taxRegistered,
+            taxLabel: account.taxLabel,
+            taxRate: account.taxRate,
+            taxRegistrationNumber: account.taxRegistrationNumber,
             industries: Object.entries(BIZZI_BUDDI_INDUSTRY_TEMPLATES).map(([key, template]) => ({
               key, name: template.name, description: template.description,
             })),
@@ -5911,6 +6760,17 @@ export async function handleBizziBuddiAuthRequest(request, response) {
       const payload = await readJsonBody(request);
       const account = updateAccount(user.id, payload);
       sendJson(response, 200, { ok: true, authenticated: true, account });
+      return true;
+    }
+
+    if (url.pathname === "/api/bizzibuddi/auth/documents/refresh-business-profile" && request.method === "POST") {
+      const user = getSessionUser(request);
+      if (!user) {
+        sendJson(response, 401, { ok: false, authenticated: false, error: "Authentication required." });
+        return true;
+      }
+      const result = refreshDocumentBusinessDetails(user.id);
+      sendJson(response, 200, { ok: true, authenticated: true, result });
       return true;
     }
 
@@ -6051,6 +6911,40 @@ export async function handleBizziBuddiAuthRequest(request, response) {
         { ok: true },
         { "Set-Cookie": createLogoutCookie(request) }
       );
+      return true;
+    }
+
+    if (url.pathname === "/api/bizzibuddi/auth/quotes" && ["GET", "POST"].includes(request.method)) {
+      const user = getSessionUser(request);
+      if (!user) { sendJson(response, 401, { ok: false, authenticated: false, error: "Authentication required." }); return true; }
+      if (request.method === "GET") {
+        sendJson(response, 200, { ok: true, authenticated: true, quotes: getBizziBuddiQuotes(user.id, { personId: url.searchParams.get("clientId") || url.searchParams.get("personId"), jobId: url.searchParams.get("jobId") }) });
+        return true;
+      }
+      const payload = await readJsonBody(request);
+      const quote = saveBizziBuddiQuote(user.id, payload);
+      sendJson(response, 201, { ok: true, authenticated: true, quote });
+      return true;
+    }
+
+    if (url.pathname.startsWith("/api/bizzibuddi/auth/quotes/")) {
+      const user = getSessionUser(request);
+      if (!user) { sendJson(response, 401, { ok: false, authenticated: false, error: "Authentication required." }); return true; }
+      const quoteId = decodeURIComponent(url.pathname.slice("/api/bizzibuddi/auth/quotes/".length)).trim();
+      if (!quoteId || quoteId.includes("/")) { sendJson(response, 404, { ok: false, error: "Quote not found." }); return true; }
+      if (request.method === "PUT") {
+        const payload = await readJsonBody(request);
+        const quote = saveBizziBuddiQuote(user.id, payload, quoteId);
+        if (!quote) { sendJson(response, 404, { ok: false, error: "Quote not found." }); return true; }
+        sendJson(response, 200, { ok: true, authenticated: true, quote });
+        return true;
+      }
+      if (request.method === "DELETE") {
+        if (!deleteBizziBuddiQuote(user.id, quoteId)) { sendJson(response, 404, { ok: false, error: "Quote not found." }); return true; }
+        sendJson(response, 200, { ok: true, authenticated: true, deleted: true });
+        return true;
+      }
+      sendJson(response, 405, { ok: false, error: "Method not allowed." });
       return true;
     }
 

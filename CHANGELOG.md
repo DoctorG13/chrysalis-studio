@@ -1,4 +1,49 @@
-﻿## BizziBuddi — Release 3: Business Profile, Branding and Workflow Improvements
+﻿# Unreleased — document edit/save consistency repair
+
+- Invoice edit forms now retain the existing job association and notes when saving line-item changes, and merge the original invoice record into the update payload to avoid unintentionally dropping fields not exposed in the editor.
+- Saving an existing quote now captures the current business identity and payment details for its next printed version, instead of preserving stale snapshots indefinitely. Quote pricing, terms and line items remain driven by the submitted quote.
+- Validation: backend syntax checks, workflow contract checks, production release checks and Vite build passed. Browser-based print and end-to-end acceptance testing remain outstanding.
+
+## Unreleased — Business Profile document refresh
+
+- Replaced the browser confirmation with a branded BizziBuddi dialog and in-app result notification.
+- Added database migration 36, creating `bizzibuddi_document_profile_history` to retain each document's previous business and payment-detail snapshots before a refresh.
+- Confirmed refresh now updates the saved business and payment details on **all** existing invoices and quotes, regardless of Draft, Issued, Sent, Accepted, Paid or other status.
+- Invoice amounts, line items, tax calculations, invoice numbers, payment records, payment activity and balances are not modified by the refresh.
+- Quote amounts, line items, totals, terms, quote numbers and statuses are not modified by the refresh.
+- The original business and payment-detail snapshots are archived per document in the history table before replacement.
+- After a successful refresh, the frontend reloads the invoice list so updated details are reflected in the current application state. Quotes reload when the Finance view loads.
+
+### Validation
+
+- `node --check` passed for the updated authentication service and server entry point.
+- Migration 36 SQL was checked independently against SQLite.
+- Migrations 28–36 were successfully applied to an isolated SQLite test database. Workflow checks, production release checks and Vite build passed. Browser-based acceptance testing remains outstanding.
+
+## Finance document print preferences
+- Added independent, unchecked-by-default options to show quantity and rate on quotes and invoices.
+- Saved quote preferences with quote data and invoice preferences in dedicated database columns.
+- Print/PDF output now follows each document's saved preferences; description and amount remain visible by default.
+- Added database migration 34 for invoice print preferences.
+- Removed the separate "Print with Qty & Rate" actions; document print uses its saved settings.
+
+## BizziBuddi Finance — Payment Details and Document Terms
+
+### Added
+- Connected Business Profile bank account details, PayID, accepted payment methods and payment instructions to persistent workspace storage.
+- Added migration 33 for accepted payment methods and invoice payment-term settings; existing migrations 1–32 remain unchanged.
+- Snapshotted payment details onto newly created invoices and quotes so later Business Profile edits do not alter existing documents.
+- Added quote expiry options for a number of days, a specific date or no expiry.
+- Added invoice payment-term options for a number of days, a specific due date or no due date.
+- Added payment details to quote and invoice print/PDF output.
+- Preserved the existing production labour import workflow in Finance.
+
+### Notes
+- Invoice payment-term dates are calculated from the invoice issue date.
+- Manual due dates remain manually specified; no-due-date invoices are stored with an empty due date.
+- Existing invoice and quote records retain their previously stored payment details; newly created documents use the current Business Profile.
+
+## BizziBuddi — Release 3: Business Profile, Branding and Workflow Improvements
 
 ### Added
 - Added editable business contact details in Settings → Business Profile.
@@ -4217,3 +4262,11 @@ All notable changes to Chrysalis are recorded here.
 
 **Testing:** Passed. Confirmed the Create a job form appears above the job list and successfully tested editing and saving an existing job.
 
+
+
+### Invoice editing and printed totals correction (2026-11-30)
+
+- Removed the backend rule that rejected edits to every non-Draft invoice; document edits now preserve the stored lifecycle status and do not modify payment records.
+- Retained the financial safeguard preventing an edited invoice total from falling below recorded payments.
+- Invoice printouts now show the saved subtotal and tax amount/rate when present, alongside total, paid and balance.
+- Validation: backend syntax checks, workflow contract checks, production release checks and Vite build passed. Browser-based and live production acceptance testing remain outstanding.

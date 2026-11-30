@@ -164,10 +164,12 @@ assertContains(page, "function handleOpenJob(jobId)", "jobs timeline open-job ha
 assertContains(page, "onClick={() => handleOpenJob(item.jobId)}", "jobs timeline open-job action");
 
 assertContains(page, "setTimelineJobId(null);", "jobs open-job closes timeline");
-assertContains(page, "startEdit(job);", "jobs open-job opens job details");
+assertContains(page, "setTimeline([]);", "jobs open-job clears timeline");
+assertContains(page, "focusedJobRef.current?.scrollIntoView(", "jobs open-job scrolls selected workspace into view");
 assertContains(page, "setSelectedJobId(String(job.id));", "jobs open-job focuses selected job");
 assertContains(page, "function handleOpenJob(jobId)", "people timeline open-job handler");
-assertContains(page, "startEdit(job);", "jobs deep-link opens job details");
+assertContains(page, "setTimelinePersonId(null);", "people timeline clears selected person timeline");
+assertContains(page, "onOpenJob?.(jobId);", "people timeline delegates navigation to Jobs workspace");
 assertContains(read("src/components/common/BizziBuddiAccountBuddi.jsx"), "parseNaturalAppointmentRequest", "account Buddi natural-language appointment parsing");
 assertContains(read("src/components/common/BizziBuddiAccountBuddi.jsx"), "parseNaturalTime", "account Buddi natural appointment time parsing");
 assertContains(read("src/components/common/BizziBuddiAccountBuddi.jsx"), "CONFIRM NEW APPOINTMENT", "account Buddi appointment confirmation UI");

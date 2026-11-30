@@ -799,7 +799,147 @@ const MIGRATIONS = [
       ALTER TABLE workspaces ADD COLUMN business_website TEXT NOT NULL DEFAULT '';
     `,
   },
+  {
+    version: 28,
+    name: "bizzibuddi-production-labour-costing",
+    sql: `
+      ALTER TABLE workspaces ADD COLUMN default_hourly_rate_cents INTEGER;
+      ALTER TABLE bizzibuddi_jobs ADD COLUMN hourly_rate_cents INTEGER;
+      ALTER TABLE bizzibuddi_production_time_entries ADD COLUMN hourly_rate_cents INTEGER;
+      ALTER TABLE bizzibuddi_production_time_entries ADD COLUMN currency_code TEXT NOT NULL DEFAULT 'AUD';
+    `,
+  },
+  {
+    version: 29,
+    name: "bizzibuddi-charge-out-and-tax-settings",
+    sql: `
+      ALTER TABLE workspaces ADD COLUMN default_charge_out_hourly_rate_cents INTEGER;
+      ALTER TABLE workspaces ADD COLUMN tax_registered INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE workspaces ADD COLUMN tax_label TEXT NOT NULL DEFAULT 'GST';
+      ALTER TABLE workspaces ADD COLUMN tax_rate_basis_points INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE workspaces ADD COLUMN tax_registration_number TEXT NOT NULL DEFAULT '';
+      ALTER TABLE bizzibuddi_jobs ADD COLUMN charge_out_hourly_rate_cents INTEGER;
+    `,
+  },
+  {
+    version: 30,
+    name: "bizzibuddi-account-scoped-quotes",
+    sql: `
+      CREATE TABLE IF NOT EXISTS bizzibuddi_quotes (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        person_id TEXT,
+        job_id TEXT,
+        number TEXT NOT NULL,
+        amount_cents INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'Draft',
+        issue_date TEXT NOT NULL,
+        valid_until TEXT NOT NULL DEFAULT '',
+        data_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_bizzibuddi_quotes_user_date
+        ON bizzibuddi_quotes(user_id, issue_date DESC);
+      CREATE INDEX IF NOT EXISTS idx_bizzibuddi_quotes_user_number
+        ON bizzibuddi_quotes(user_id, number);
+      CREATE INDEX IF NOT EXISTS idx_bizzibuddi_quotes_user_person
+        ON bizzibuddi_quotes(user_id, person_id);
+      CREATE INDEX IF NOT EXISTS idx_bizzibuddi_quotes_user_job
+        ON bizzibuddi_quotes(user_id, job_id);
+    `,
+  },
+  {
+    version: 31,
+    name: "bizzibuddi-invoice-line-items-and-supplements",
+    sql: `
+      ALTER TABLE bizzibuddi_invoices ADD COLUMN subtotal_cents INTEGER;
+      ALTER TABLE bizzibuddi_invoices ADD COLUMN tax_label TEXT NOT NULL DEFAULT '';
+      ALTER TABLE bizzibuddi_invoices ADD COLUMN tax_rate_basis_points INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE bizzibuddi_invoices ADD COLUMN tax_amount_cents INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE bizzibuddi_invoices ADD COLUMN parent_invoice_id TEXT
+        REFERENCES bizzibuddi_invoices(id) ON DELETE RESTRICT;
 
+      CREATE INDEX IF NOT EXISTS idx_bizzibuddi_invoices_parent
+        ON bizzibuddi_invoices(user_id, parent_invoice_id);
+
+      CREATE TABLE IF NOT EXISTS bizzibuddi_invoice_line_items (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        invoice_id TEXT NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        description TEXT NOT NULL,
+        quantity REAL NOT NULL DEFAULT 1,
+        rate_cents INTEGER NOT NULL DEFAULT 0,
+        line_total_cents INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY (invoice_id) REFERENCES bizzibuddi_invoices(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_bizzibuddi_invoice_items_invoice
+        ON bizzibuddi_invoice_line_items(user_id, invoice_id, sort_order);
+    `,
+  },
+  {
+    version: 32,
+    name: "bizzibuddi-document-payment-details",
+    sql: `
+      ALTER TABLE workspaces ADD COLUMN payment_bank_account_name TEXT NOT NULL DEFAULT '';
+      ALTER TABLE workspaces ADD COLUMN payment_bank_bsb TEXT NOT NULL DEFAULT '';
+      ALTER TABLE workspaces ADD COLUMN payment_bank_account_number TEXT NOT NULL DEFAULT '';
+      ALTER TABLE workspaces ADD COLUMN payment_payid TEXT NOT NULL DEFAULT '';
+      ALTER TABLE workspaces ADD COLUMN payment_instructions TEXT NOT NULL DEFAULT '';
+
+      ALTER TABLE bizzibuddi_invoices ADD COLUMN payment_details_json TEXT NOT NULL DEFAULT '{}';
+    `,
+  },
+  {
+    version: 33,
+    name: "bizzibuddi-payment-methods-and-invoice-terms",
+    sql: `
+      ALTER TABLE workspaces ADD COLUMN payment_methods_json TEXT NOT NULL DEFAULT '["Bank transfer"]';
+      ALTER TABLE bizzibuddi_invoices ADD COLUMN payment_terms_mode TEXT NOT NULL DEFAULT 'days';
+      ALTER TABLE bizzibuddi_invoices ADD COLUMN payment_terms_days INTEGER NOT NULL DEFAULT 7;
+    `,
+  },
+  {
+    version: 34,
+    name: "bizzibuddi-invoice-print-column-preferences",
+    sql: `
+      ALTER TABLE bizzibuddi_invoices ADD COLUMN show_quantity INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE bizzibuddi_invoices ADD COLUMN show_rate INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
+  {
+    version: 35,
+    name: "bizzibuddi-invoice-business-identity-snapshots",
+    sql: `
+      ALTER TABLE bizzibuddi_invoices ADD COLUMN business_details_json TEXT NOT NULL DEFAULT '{}';
+    `,
+  },
+  {
+    version: 36,
+    name: "bizzibuddi-document-business-profile-history",
+    sql: `
+      CREATE TABLE IF NOT EXISTS bizzibuddi_document_profile_history (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        document_type TEXT NOT NULL CHECK (document_type IN ('invoice', 'quote')),
+        document_id TEXT NOT NULL,
+        document_number TEXT NOT NULL DEFAULT '',
+        document_status TEXT NOT NULL DEFAULT '',
+        previous_business_details_json TEXT NOT NULL DEFAULT '{}',
+        previous_payment_details_json TEXT NOT NULL DEFAULT '{}',
+        captured_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_bizzibuddi_document_profile_history_user_document
+        ON bizzibuddi_document_profile_history(user_id, document_type, document_id, captured_at);
+    `,
+  },
 ];
 
 function assertSupportedNode() {
