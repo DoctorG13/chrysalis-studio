@@ -6265,6 +6265,7 @@ function JobPhotosPanel({ job }) {
   const [error, setError] = useState("");
   const [preview, setPreview] = useState(null);
   const [pendingDeletePhoto, setPendingDeletePhoto] = useState(null);
+  const [editingPhotoId, setEditingPhotoId] = useState(null);
   const [edits, setEdits] = useState({});
   const endpoint = `/api/bizzibuddi/auth/jobs/${encodeURIComponent(job.id)}/photos`;
 
@@ -6338,37 +6339,34 @@ function JobPhotosPanel({ job }) {
     </div>
     <p style={{ ...smallText, marginTop: 8 }}>PNG, JPEG or WebP · Maximum 10 MB per photo. Photos are stored privately with this job.</p>
     {error && <p role="alert" style={{ ...smallText, color: "#FCA5A5" }}>{error}</p>}
-    {photos.length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12, marginTop: 14, alignItems: "start" }}>
+    {photos.length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 10, marginTop: 14, alignItems: "start" }}>
       {["Before", "During", "After"].map((stage) => {
         const stagePhotos = photos.filter((photo) => photo.category === stage);
-        if (!stagePhotos.length) return null;
-        return <section key={stage} style={{ minWidth: 0, padding: 10, border: "1px solid " + BORDER, borderRadius: 10, background: "rgba(255,255,255,.025)" }}>
-          <h4 style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, margin: "0 0 10px", fontSize: 13, color: CYAN }}>
-            <span>{stage}</span><span style={{ ...jobMetaBadge, fontSize: 11 }}>{stagePhotos.length} {stagePhotos.length === 1 ? "photo" : "photos"}</span>
-          </h4>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 10 }}>
-      {stagePhotos.map((photo) => {
-        const values = edits[photo.id] || { category: photo.category, caption: photo.caption || "" };
-        const changed = Boolean(edits[photo.id]);
-        return <article key={photo.id} style={{ minWidth: 0, border: "1px solid " + BORDER, borderRadius: 9, overflow: "hidden", background: "rgba(255,255,255,.025)" }}>
-          <button type="button" onClick={() => setPreview(photo)} aria-label={"View full-size photo " + (photo.caption || photo.category)} style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "100%", height: 150, padding: 6, border: 0, background: "rgba(0,0,0,.18)", cursor: "zoom-in" }}>
-            <img src={photo.imageUrl} alt={photo.caption || photo.category + " job photo"} loading="lazy" style={{ display: "block", width: "100%", height: "100%", objectFit: "contain" }} />
-          </button>
-          <div style={{ padding: 9, display: "grid", gap: 7 }}>
-            <label style={fieldStyle}>Stage<select value={values.category} onChange={(event) => editValue(photo, "category", event.target.value)} style={inputStyleLocal}><option>Before</option><option>During</option><option>After</option></select></label>
-            <label style={fieldStyle}>Caption<input value={values.caption} maxLength={500} onChange={(event) => editValue(photo, "caption", event.target.value)} style={inputStyleLocal} /></label>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <button type="button" disabled={busy || !changed} onClick={() => savePhoto(photo)} style={{ ...smallActionButton, opacity: busy || !changed ? .5 : 1 }}>Save</button>
-              <button type="button" disabled={busy} onClick={() => setPendingDeletePhoto(photo)} style={smallDangerButton}>Delete</button>
-            </div>
-            <span style={smallText}>{new Date(photo.createdAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}</span>
-          </div>
-        </article>;
-      })}
-          </div>
+        return <section key={stage} style={{ minWidth: 0, padding: 9, border: "1px solid " + BORDER, borderRadius: 9, background: "rgba(255,255,255,.025)" }}>
+          <h4 style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, margin: "0 0 8px", fontSize: 12, color: CYAN }}><span>{stage}</span><span style={{ ...jobMetaBadge, fontSize: 10 }}>{stagePhotos.length}</span></h4>
+          {stagePhotos.length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(92px,1fr))", gap: 7 }}>
+            {stagePhotos.map((photo) => {
+              const values = edits[photo.id] || { category: photo.category, caption: photo.caption || "" };
+              const changed = Boolean(edits[photo.id]);
+              const isEditing = editingPhotoId === photo.id;
+              return <article key={photo.id} style={{ minWidth: 0, border: "1px solid " + BORDER, borderRadius: 8, overflow: "hidden", background: "rgba(255,255,255,.025)" }}>
+                <button type="button" onClick={() => setPreview(photo)} aria-label={"View full-size photo " + (photo.caption || photo.category)} style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "100%", height: 104, padding: 4, border: 0, background: "rgba(0,0,0,.18)", cursor: "zoom-in" }}><img src={photo.imageUrl} alt={photo.caption || photo.category + " job photo"} loading="lazy" style={{ display: "block", width: "100%", height: "100%", objectFit: "contain" }} /></button>
+                <div style={{ padding: 6, display: "grid", gap: 5 }}>
+                  {isEditing ? <>
+                    <label style={{ ...fieldStyle, gap: 3, fontSize: 11 }}>Stage<select value={values.category} onChange={(event) => editValue(photo, "category", event.target.value)} style={{ ...inputStyleLocal, padding: "6px 7px", fontSize: 12 }}><option>Before</option><option>During</option><option>After</option></select></label>
+                    <label style={{ ...fieldStyle, gap: 3, fontSize: 11 }}>Caption<input value={values.caption} maxLength={500} onChange={(event) => editValue(photo, "caption", event.target.value)} style={{ ...inputStyleLocal, padding: "6px 7px", fontSize: 12 }} /></label>
+                    <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}><button type="button" disabled={busy || !changed} onClick={() => savePhoto(photo)} style={{ ...smallActionButton, width: "auto", padding: "5px 8px", fontSize: 11, opacity: busy || !changed ? .5 : 1 }}>Save</button><button type="button" disabled={busy} onClick={() => { setEdits((current) => { const next = { ...current }; delete next[photo.id]; return next; }); setEditingPhotoId(null); }} style={{ ...smallActionButton, width: "auto", padding: "5px 8px", fontSize: 11 }}>Cancel</button></div>
+                  </> : <>
+                    <span style={{ ...smallText, minHeight: 30, fontSize: 11, lineHeight: 1.35, overflowWrap: "anywhere" }}>{photo.caption || "No caption"}</span>
+                    <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}><button type="button" disabled={busy} onClick={() => { setEditingPhotoId(photo.id); setEdits((current) => ({ ...current, [photo.id]: current[photo.id] || { category: photo.category, caption: photo.caption || "" } })); }} style={{ ...smallActionButton, width: "auto", padding: "5px 8px", fontSize: 11 }}>Edit</button><button type="button" disabled={busy} onClick={() => setPendingDeletePhoto(photo)} style={{ ...smallDangerButton, width: "auto", padding: "5px 8px", fontSize: 11 }}>Delete</button></div>
+                  </>}
+                </div>
+              </article>;
+            })}
+          </div> : <p style={{ ...smallText, margin: "4px 0 2px", fontSize: 11 }}>No photos yet</p>}
         </section>;
       })}
-    </div> : <div style={{ marginTop: 14, padding: 22, border: "1px dashed " + BORDER, borderRadius: 10, textAlign: "center" }}><strong style={{ display: "block", fontSize: 13 }}>No photos added yet</strong><span style={smallText}>Upload the first photo to start this job's visual record.</span></div>}
+    </div> : <div style={{ marginTop: 14, padding: 22, border: "1px dashed " + BORDER, borderRadius: 10, textAlign: "center" }}><strong style={{ display: "block", fontSize: 13 }}>No photos added yet</strong><span style={smallText}>Upload the first photo to start this job visual record.</span></div>}
     {pendingDeletePhoto && <BizziBuddiConfirmDialog
       title="Delete photo?"
       message={`Delete this ${pendingDeletePhoto.category.toLowerCase()} photo from this job? This cannot be undone.`}
