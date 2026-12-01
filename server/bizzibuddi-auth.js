@@ -1246,8 +1246,15 @@ function validateInvoicePayload(payload, taxSettings = null) {
     if (rateCents < 0 || rateCents > 10000000000) {
       throw new Error(`Invoice line ${index + 1} rate must be a valid non-negative amount.`);
     }
-    const lineTotalCents = Math.round(quantity * rateCents);
-    if (!Number.isSafeInteger(lineTotalCents)) throw new Error("Invoice line total is outside the supported range.");
+    const lineTotalCents = item?.lineTotalOverride != null && item.lineTotalOverride !== ""
+      ? readMoneyCents(
+          item.lineTotalOverride,
+          "Each invoice line total must be a valid amount with no more than two decimal places."
+        )
+      : Math.round(quantity * rateCents);
+    if (!Number.isSafeInteger(lineTotalCents) || lineTotalCents < 0 || lineTotalCents > 10000000000) {
+      throw new Error("Invoice line total is outside the supported range.");
+    }
     return {
       description: itemDescription,
       quantity,
@@ -1342,13 +1349,22 @@ function getInvoiceLineItems(userId, invoiceId) {
        ORDER BY sort_order, id`
     )
     .all(invoiceId, userId)
-    .map((row) => ({
-      id: row.id,
-      description: row.description,
-      quantity: Number(row.quantity),
-      rate: fromCents(Number(row.rate_cents || 0)),
-      lineTotal: fromCents(Number(row.line_total_cents || 0)),
-    }));
+    .map((row) => {
+      const quantity = Number(row.quantity);
+      const rateCents = Number(row.rate_cents || 0);
+      const lineTotalCents = Number(row.line_total_cents || 0);
+      const calculatedLineTotalCents = Math.round(quantity * rateCents);
+      return {
+        id: row.id,
+        description: row.description,
+        quantity,
+        rate: fromCents(rateCents),
+        lineTotal: fromCents(lineTotalCents),
+        ...(lineTotalCents !== calculatedLineTotalCents
+          ? { lineTotalOverride: fromCents(lineTotalCents) }
+          : {}),
+      };
+    });
 }
 
 function getInvoicePayments(userId, invoiceId) {
