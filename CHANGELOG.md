@@ -4,7 +4,7 @@
 - Added a Photos tab to each individual BizziBuddi job workspace, alongside Overview and Time & Labour.
 - Added support for multiple private job photos, grouped by Before, During and After stages.
 - Added thumbnail previews and full-size photo viewing.
-- Added editable photo captions and stage categories, with confirmation before deletion.
+- Added editable photo captions and stage categories, using the shared BizziBuddi in-app confirmation dialog before photo deletion (no browser-native confirmation).
 - Added authenticated photo upload, viewing, editing and deletion endpoints. Image files are stored under the configured `CHRYSALIS_DATA_DIR` rather than in the database.
 - Added database migration 37 for account- and job-scoped photo metadata. Existing migrations remain unchanged.
 - Added PNG, JPEG and WebP validation and a 10 MB per-photo upload limit.
