@@ -960,7 +960,7 @@ export default function FinancePage({
     const existingLines = Array.isArray(form.lineItems) ? form.lineItems : [];
     const alreadyAdded = existingLines.some((item) =>
       String(item.recordedLabourJobId || "") === String(selectedJob.id) ||
-      /^Labour\\s*[–-].*recorded hours$/i.test(String(item.description || "").trim())
+      /^Labour\s*[–-].*recorded hours$/i.test(String(item.description || "").trim())
     );
     if (alreadyAdded) {
       setError("Recorded labour has already been added to this invoice. Edit the existing labour line instead.");
@@ -3297,7 +3297,7 @@ export default function FinancePage({
                         String(form.status || "Draft").trim().toLowerCase() !== "draft" ||
                         (form.lineItems || []).some((item) =>
                           String(item.recordedLabourJobId || "") === String(form.jobId) ||
-                          /^Labour\\s*[–-].*recorded hours$/i.test(String(item.description || "").trim())
+                          /^Labour\s*[–-].*recorded hours$/i.test(String(item.description || "").trim())
                         )
                       }
                     >
@@ -3437,7 +3437,7 @@ export default function FinancePage({
                         style={input}
                       />
 
-                      {/^Labour\\s*[–-].*recorded hours$/i.test(String(item.description || "").trim()) ? (
+                      {/^Labour\s*[–-].*recorded hours$/i.test(String(item.description || "").trim()) ? (
                         <div style={{ display: "grid", gap: 3 }}>
                           <input
                             type="number"
