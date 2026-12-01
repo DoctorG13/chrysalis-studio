@@ -1112,6 +1112,9 @@ function deleteJob(userId, jobId) {
            )`
       )
       .get(userId, jobId);
+    const jobPhotoFiles = database.prepare(
+      "SELECT storage_name FROM bizzibuddi_job_photos WHERE user_id = ? AND job_id = ?"
+    ).all(userId, jobId);
 
     if (Number(paymentActivityCount?.count || 0) > 0) {
       throw new Error(
@@ -1127,6 +1130,9 @@ function deleteJob(userId, jobId) {
       .run(jobId, userId);
 
     database.exec("COMMIT");
+    for (const photo of jobPhotoFiles) {
+      try { unlinkSync(jobPhotoFilePath(userId, jobId, photo.storage_name)); } catch {}
+    }
     return Boolean(result.changes);
   } catch (error) {
     database.exec("ROLLBACK");
@@ -5009,6 +5015,9 @@ async function resetBizziBuddiBusinessData(userId) {
   ];
 
   const deleted = {};
+  const jobPhotoFiles = db.prepare(
+    "SELECT job_id, storage_name FROM bizzibuddi_job_photos WHERE user_id = ?"
+  ).all(userId);
 
   db.exec("BEGIN IMMEDIATE");
 
@@ -5029,6 +5038,10 @@ async function resetBizziBuddiBusinessData(userId) {
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
+  }
+
+  for (const photo of jobPhotoFiles) {
+    try { unlinkSync(jobPhotoFilePath(userId, photo.job_id, photo.storage_name)); } catch {}
   }
 
   return {
@@ -5072,6 +5085,75 @@ function sendBusinessLogo(response, buffer, contentType) {
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'; sandbox",
+  });
+  response.end(buffer);
+}
+
+const JOB_PHOTO_MAX_BYTES = 10 * 1024 * 1024;
+const JOB_PHOTO_CATEGORIES = ["Before", "During", "After"];
+
+function safePhotoPathPart(value) {
+  const safe = String(value || "").replace(/[^a-zA-Z0-9_-]/g, "");
+  if (!safe) throw new Error("Invalid job photo identifier.");
+  return safe;
+}
+
+function jobPhotoDirectory(userId, jobId) {
+  const directory = join(DATA_DIR, "job-photos", safePhotoPathPart(userId), safePhotoPathPart(jobId));
+  if (!existsSync(directory)) mkdirSync(directory, { recursive: true });
+  return directory;
+}
+
+function jobPhotoFilePath(userId, jobId, storageName) {
+  const name = String(storageName || "");
+  if (!/^[a-f0-9-]+\.(png|jpg|webp)$/i.test(name)) throw new Error("Invalid job photo file.");
+  return join(jobPhotoDirectory(userId, jobId), name);
+}
+
+function detectJobPhotoType(buffer) {
+  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return { type: "image/png", extension: "png" };
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return { type: "image/jpeg", extension: "jpg" };
+  if (buffer.length >= 12 && buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP") return { type: "image/webp", extension: "webp" };
+  return null;
+}
+
+async function readJobPhotoBody(request) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > JOB_PHOTO_MAX_BYTES) throw new Error("Each job photo must be 10 MB or smaller.");
+    chunks.push(chunk);
+  }
+  if (!size) throw new Error("Choose an image to upload.");
+  return Buffer.concat(chunks, size);
+}
+
+function getJobPhotoRows(userId, jobId) {
+  return getDatabase().prepare(
+    `SELECT id, category, caption, content_type, file_size, created_at, updated_at
+     FROM bizzibuddi_job_photos
+     WHERE user_id = ? AND job_id = ?
+     ORDER BY created_at DESC`
+  ).all(userId, jobId).map((row) => ({
+    id: row.id,
+    category: row.category,
+    caption: row.caption,
+    contentType: row.content_type,
+    fileSize: Number(row.file_size || 0),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    imageUrl: `/api/bizzibuddi/auth/jobs/${encodeURIComponent(jobId)}/photos/${encodeURIComponent(row.id)}/image`,
+  }));
+}
+
+function sendJobPhoto(response, buffer, contentType) {
+  response.writeHead(200, {
+    "Content-Type": contentType,
+    "Content-Length": buffer.length,
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; img-src 'self' data:; sandbox",
   });
   response.end(buffer);
 }
@@ -6442,6 +6524,104 @@ export async function handleBizziBuddiAuthRequest(request, response) {
       return true;
     }
 
+
+    const jobPhotoRoute = url.pathname.match(/^\/api\/bizzibuddi\/auth\/jobs\/([^/]+)\/photos(?:\/([^/]+)(?:\/(image))?)?$/);
+    if (jobPhotoRoute && ["GET", "POST", "PUT", "DELETE"].includes(request.method)) {
+      const jobId = decodeURIComponent(jobPhotoRoute[1] || "").trim();
+      const photoId = decodeURIComponent(jobPhotoRoute[2] || "").trim();
+      const imageAction = jobPhotoRoute[3] === "image";
+      const user = getSessionUser(request);
+      if (!user) {
+        sendJson(response, 401, { ok: false, authenticated: false, error: "Authentication required." });
+        return true;
+      }
+      const job = getDatabase().prepare(
+        "SELECT id FROM bizzibuddi_jobs WHERE id = ? AND user_id = ?"
+      ).get(jobId, user.id);
+      if (!job) {
+        sendJson(response, 404, { ok: false, error: "Job not found." });
+        return true;
+      }
+
+      if (!photoId && request.method === "GET") {
+        sendJson(response, 200, { ok: true, authenticated: true, photos: getJobPhotoRows(user.id, jobId) });
+        return true;
+      }
+
+      if (!photoId && request.method === "POST") {
+        const category = String(url.searchParams.get("category") || "During").trim();
+        const caption = String(url.searchParams.get("caption") || "").trim().slice(0, 500);
+        if (!JOB_PHOTO_CATEGORIES.includes(category)) throw new Error("Choose Before, During or After for the photo category.");
+        const buffer = await readJobPhotoBody(request);
+        const detected = detectJobPhotoType(buffer);
+        if (!detected) throw new Error("Upload a PNG, JPEG or WebP image.");
+        const id = randomUUID();
+        const storageName = randomUUID() + "." + detected.extension;
+        const directory = jobPhotoDirectory(user.id, jobId);
+        const destination = jobPhotoFilePath(user.id, jobId, storageName);
+        const temporary = join(directory, "." + storageName + ".tmp");
+        try {
+          writeFileSync(temporary, buffer, { flag: "wx", mode: 0o600 });
+          renameSync(temporary, destination);
+          const now = new Date().toISOString();
+          getDatabase().prepare(
+            `INSERT INTO bizzibuddi_job_photos
+             (id, user_id, job_id, category, caption, storage_name, content_type, file_size, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(id, user.id, jobId, category, caption, storageName, detected.type, buffer.length, now, now);
+        } catch (error) {
+          try { unlinkSync(temporary); } catch {}
+          try { unlinkSync(destination); } catch {}
+          throw error;
+        }
+        sendJson(response, 201, { ok: true, authenticated: true, photos: getJobPhotoRows(user.id, jobId) });
+        return true;
+      }
+
+      if (!photoId || (imageAction && request.method !== "GET") || (!imageAction && request.method === "GET")) {
+        sendJson(response, 404, { ok: false, error: "Job photo not found." });
+        return true;
+      }
+      const photo = getDatabase().prepare(
+        `SELECT id, storage_name, content_type
+         FROM bizzibuddi_job_photos
+         WHERE id = ? AND job_id = ? AND user_id = ?`
+      ).get(photoId, jobId, user.id);
+      if (!photo) {
+        sendJson(response, 404, { ok: false, error: "Job photo not found." });
+        return true;
+      }
+      if (imageAction) {
+        const filePath = jobPhotoFilePath(user.id, jobId, photo.storage_name);
+        if (!existsSync(filePath)) {
+          sendJson(response, 404, { ok: false, error: "The stored job photo could not be found." });
+          return true;
+        }
+        sendJobPhoto(response, readFileSync(filePath), photo.content_type);
+        return true;
+      }
+      if (request.method === "PUT") {
+        const payload = await readJsonBody(request);
+        const category = String(payload?.category || "").trim();
+        const caption = String(payload?.caption ?? "").trim();
+        if (!JOB_PHOTO_CATEGORIES.includes(category)) throw new Error("Choose Before, During or After for the photo category.");
+        if (caption.length > 500) throw new Error("Photo captions must be 500 characters or fewer.");
+        getDatabase().prepare(
+          "UPDATE bizzibuddi_job_photos SET category = ?, caption = ?, updated_at = ? WHERE id = ? AND job_id = ? AND user_id = ?"
+        ).run(category, caption, new Date().toISOString(), photoId, jobId, user.id);
+        sendJson(response, 200, { ok: true, authenticated: true, photos: getJobPhotoRows(user.id, jobId) });
+        return true;
+      }
+      if (request.method === "DELETE") {
+        getDatabase().prepare(
+          "DELETE FROM bizzibuddi_job_photos WHERE id = ? AND job_id = ? AND user_id = ?"
+        ).run(photoId, jobId, user.id);
+        try { unlinkSync(jobPhotoFilePath(user.id, jobId, photo.storage_name)); } catch {}
+        sendJson(response, 200, { ok: true, authenticated: true, deleted: true, photos: getJobPhotoRows(user.id, jobId) });
+        return true;
+      }
+    }
+
     if (url.pathname.startsWith("/api/bizzibuddi/auth/jobs/") && request.method === "GET") {
       const user = getSessionUser(request);
       if (!user) {
@@ -6953,7 +7133,7 @@ export async function handleBizziBuddiAuthRequest(request, response) {
   } catch (error) {
     console.error("BizziBuddi authentication request failed:", error);
 
-    const status = /already exists|Username|email address|full name|Password|Business name|Invoice amount|Expense|Job price|invoice|payment|Payment|refund|Refund|Template|template task|production template|START FRESH|confirmation|business data|logo must be/.test(
+    const status = /already exists|Username|email address|full name|Password|Business name|Invoice amount|Expense|Job price|invoice|payment|Payment|refund|Refund|Template|template task|production template|START FRESH|confirmation|business data|logo must be|job photo|job photos|photo category|photo captions|PNG, JPEG|10 MB|image to upload/.test(
       error instanceof Error ? error.message : ""
     )
       ? 400
