@@ -6264,6 +6264,7 @@ function JobPhotosPanel({ job }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [preview, setPreview] = useState(null);
+  const [pendingDeletePhoto, setPendingDeletePhoto] = useState(null);
   const [edits, setEdits] = useState({});
   const endpoint = `/api/bizzibuddi/auth/jobs/${encodeURIComponent(job.id)}/photos`;
 
@@ -6312,13 +6313,14 @@ function JobPhotosPanel({ job }) {
     finally { setBusy(false); }
   }
 
-  async function deletePhoto(photo) {
-    if (!window.confirm("Delete this job photo? This cannot be undone.")) return;
+  async function confirmDeletePhoto() {
+    if (!pendingDeletePhoto) return;
     setBusy(true); setError("");
     try {
-      const payload = await bizzibuddiAuthRequest(`${endpoint}/${encodeURIComponent(photo.id)}`, { method: "DELETE" });
+      const payload = await bizzibuddiAuthRequest(`${endpoint}/${encodeURIComponent(pendingDeletePhoto.id)}`, { method: "DELETE" });
       setPhotos(payload.photos || []);
-      if (preview?.id === photo.id) setPreview(null);
+      if (preview?.id === pendingDeletePhoto.id) setPreview(null);
+      setPendingDeletePhoto(null);
     } catch (err) { setError(err.message || "Could not delete the photo."); }
     finally { setBusy(false); }
   }
@@ -6355,7 +6357,7 @@ function JobPhotosPanel({ job }) {
             <label style={fieldStyle}>Caption<input value={values.caption} maxLength={500} onChange={(event) => editValue(photo, "caption", event.target.value)} style={inputStyleLocal} /></label>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <button type="button" disabled={busy || !changed} onClick={() => savePhoto(photo)} style={{ ...smallActionButton, opacity: busy || !changed ? .5 : 1 }}>Save</button>
-              <button type="button" disabled={busy} onClick={() => deletePhoto(photo)} style={smallDangerButton}>Delete</button>
+              <button type="button" disabled={busy} onClick={() => setPendingDeletePhoto(photo)} style={smallDangerButton}>Delete</button>
             </div>
             <span style={smallText}>{new Date(photo.createdAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}</span>
           </div>
@@ -6365,6 +6367,14 @@ function JobPhotosPanel({ job }) {
         </section>;
       })}
     </div> : <div style={{ marginTop: 14, padding: 22, border: "1px dashed " + BORDER, borderRadius: 10, textAlign: "center" }}><strong style={{ display: "block", fontSize: 13 }}>No photos added yet</strong><span style={smallText}>Upload the first photo to start this job's visual record.</span></div>}
+    {pendingDeletePhoto && <BizziBuddiConfirmDialog
+      title="Delete photo?"
+      message={`Delete this ${pendingDeletePhoto.category.toLowerCase()} photo from this job? This cannot be undone.`}
+      confirmLabel="Delete photo"
+      onCancel={() => setPendingDeletePhoto(null)}
+      onConfirm={confirmDeletePhoto}
+      busy={busy}
+    />}
     {preview && <div role="dialog" aria-modal="true" aria-label="Full-size job photo" onClick={() => setPreview(null)} style={{ position: "fixed", inset: 0, zIndex: 10000, background: "rgba(0,0,0,.88)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
       <button type="button" onClick={() => setPreview(null)} style={{ position: "absolute", top: 18, right: 18, ...smallActionButton }}>Close ✕</button>
       <img src={preview.imageUrl} alt={preview.caption || preview.category + " job photo"} onClick={(event) => event.stopPropagation()} style={{ maxWidth: "min(100%,1200px)", maxHeight: "85vh", objectFit: "contain", borderRadius: 8 }} />
