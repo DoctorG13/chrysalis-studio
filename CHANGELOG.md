@@ -4,6 +4,7 @@
 - Added a Photos tab to each individual BizziBuddi job workspace, alongside Overview and Time & Labour.
 - Added support for multiple private job photos, grouped by Before, During and After stages.
 - Added thumbnail previews and full-size photo viewing.
+- Arranged Before, During and After photo groups in a compact responsive horizontal gallery, with thumbnails using contain-fit so the entire image remains visible.
 - Added editable photo captions and stage categories, using the shared BizziBuddi in-app confirmation dialog before photo deletion (no browser-native confirmation).
 - Added authenticated photo upload, viewing, editing and deletion endpoints. Image files are stored under the configured `CHRYSALIS_DATA_DIR` rather than in the database.
 - Added database migration 37 for account- and job-scoped photo metadata. Existing migrations remain unchanged.
