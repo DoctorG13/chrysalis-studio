@@ -214,3 +214,22 @@ test("falls back to quantity multiplied by rate when an override is blank", () =
     3000
   );
 });
+
+test("reconciles payments against the overridden invoice total", () => {
+  const invoiceTotalCents = calculateInvoiceAmountCents({
+    amount: "175.00",
+    total: "175.00",
+    lineItems: [{
+      quantity: 2.5,
+      rate: "80.00",
+      lineTotalOverride: "175.00",
+    }],
+  });
+
+  assert.deepEqual(
+    reconcileInvoiceCents(invoiceTotalCents, [
+      { amount: "50.00", isRefund: false },
+    ]),
+    { amountPaid: 50, balance: 125, netPaidCents: 5000 }
+  );
+});
