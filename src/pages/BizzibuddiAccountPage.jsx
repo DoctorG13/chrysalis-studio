@@ -6338,21 +6338,23 @@ function JobPhotosPanel({ job }) {
     </div>
     <p style={{ ...smallText, marginTop: 8 }}>PNG, JPEG or WebP · Maximum 10 MB per photo. Photos are stored privately with this job.</p>
     {error && <p role="alert" style={{ ...smallText, color: "#FCA5A5" }}>{error}</p>}
-    {photos.length ? <div style={{ display: "grid", gap: 18, marginTop: 14 }}>
+    {photos.length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 12, marginTop: 14, alignItems: "start" }}>
       {["Before", "During", "After"].map((stage) => {
         const stagePhotos = photos.filter((photo) => photo.category === stage);
         if (!stagePhotos.length) return null;
-        return <section key={stage}>
-          <h4 style={{ margin: "0 0 9px", fontSize: 13, color: CYAN }}>{stage} <span style={smallText}>· {stagePhotos.length}</span></h4>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(190px,1fr))", gap: 12 }}>
+        return <section key={stage} style={{ minWidth: 0, padding: 10, border: "1px solid " + BORDER, borderRadius: 10, background: "rgba(255,255,255,.025)" }}>
+          <h4 style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, margin: "0 0 10px", fontSize: 13, color: CYAN }}>
+            <span>{stage}</span><span style={{ ...jobMetaBadge, fontSize: 11 }}>{stagePhotos.length} {stagePhotos.length === 1 ? "photo" : "photos"}</span>
+          </h4>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 10 }}>
       {stagePhotos.map((photo) => {
         const values = edits[photo.id] || { category: photo.category, caption: photo.caption || "" };
         const changed = Boolean(edits[photo.id]);
-        return <article key={photo.id} style={{ border: "1px solid " + BORDER, borderRadius: 10, overflow: "hidden", background: "rgba(255,255,255,.025)" }}>
-          <button type="button" onClick={() => setPreview(photo)} aria-label={"View full-size photo " + (photo.caption || photo.category)} style={{ display: "block", width: "100%", padding: 0, border: 0, background: "transparent", cursor: "zoom-in" }}>
-            <img src={photo.imageUrl} alt={photo.caption || photo.category + " job photo"} loading="lazy" style={{ display: "block", width: "100%", height: 150, objectFit: "cover" }} />
+        return <article key={photo.id} style={{ minWidth: 0, border: "1px solid " + BORDER, borderRadius: 9, overflow: "hidden", background: "rgba(255,255,255,.025)" }}>
+          <button type="button" onClick={() => setPreview(photo)} aria-label={"View full-size photo " + (photo.caption || photo.category)} style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "100%", height: 150, padding: 6, border: 0, background: "rgba(0,0,0,.18)", cursor: "zoom-in" }}>
+            <img src={photo.imageUrl} alt={photo.caption || photo.category + " job photo"} loading="lazy" style={{ display: "block", width: "100%", height: "100%", objectFit: "contain" }} />
           </button>
-          <div style={{ padding: 10, display: "grid", gap: 8 }}>
+          <div style={{ padding: 9, display: "grid", gap: 7 }}>
             <label style={fieldStyle}>Stage<select value={values.category} onChange={(event) => editValue(photo, "category", event.target.value)} style={inputStyleLocal}><option>Before</option><option>During</option><option>After</option></select></label>
             <label style={fieldStyle}>Caption<input value={values.caption} maxLength={500} onChange={(event) => editValue(photo, "caption", event.target.value)} style={inputStyleLocal} /></label>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
