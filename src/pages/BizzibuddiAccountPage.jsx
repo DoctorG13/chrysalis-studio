@@ -6310,6 +6310,7 @@ function JobPhotosPanel({ job }) {
       const payload = await bizzibuddiAuthRequest(`${endpoint}/${encodeURIComponent(photo.id)}`, { method: "PUT", body: JSON.stringify(values) });
       setPhotos(payload.photos || []);
       setEdits((current) => { const next = { ...current }; delete next[photo.id]; return next; });
+      setEditingPhotoId(null);
     } catch (err) { setError(err.message || "Could not save the photo details."); }
     finally { setBusy(false); }
   }
