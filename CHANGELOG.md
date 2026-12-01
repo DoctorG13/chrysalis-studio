@@ -8,7 +8,7 @@
 - Updated invoice totals, balances and print preview/output to use the overridden line total.
 - Prevented duplicate recorded-labour lines on the same invoice.
 
-**Testing:** Implementation is on a separate feature branch. Automated checks, isolated API tests, production build and browser acceptance testing are pending.
+**Testing:** Existing money, invoice/payment-allocation, workflow and production-build checks passed. Added regression coverage for overridden line totals, precision validation, quote subtotal consistency and invoice balance reconciliation; execution of the new regression tests and browser acceptance testing are pending.
 
 ﻿# Unreleased — Job Photos
 
