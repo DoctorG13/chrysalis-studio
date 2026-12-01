@@ -1,3 +1,15 @@
+# Unreleased — Recorded Labour on Invoices
+
+### Added
+- Added an action to import completed time entries from the linked job into a Draft invoice as a recorded-labour line.
+- Kept recorded hours and the charge-out hourly rate visible as the basis for the calculated labour value.
+- Added a customer-facing line-total override for recorded labour, without changing the recorded quantity or hourly rate.
+- Persisted overridden invoice line totals through the existing invoice line-item storage and restored the override when reopening an invoice.
+- Updated invoice totals, balances and print preview/output to use the overridden line total.
+- Prevented duplicate recorded-labour lines on the same invoice.
+
+**Testing:** Implementation is on a separate feature branch. Automated checks, isolated API tests, production build and browser acceptance testing are pending.
+
 ﻿# Unreleased — Job Photos
 
 ### Added
