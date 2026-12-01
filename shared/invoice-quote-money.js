@@ -33,9 +33,16 @@ export function calculateLineItemsCents(lineItems = []) {
   }
 
   return lineItems.reduce((sum, item) => {
+    // Always validate the recorded quantity and rate, even when the customer-facing
+    // line total has been overridden. This preserves the underlying labour details.
     const quantity = quantityNumber(item?.quantity ?? 0);
     const rateCents = toCents(item?.rate ?? 0);
-    const lineCents = quantity * rateCents;
+    const hasOverride = item?.lineTotalOverride !== undefined &&
+      item?.lineTotalOverride !== null &&
+      item?.lineTotalOverride !== "";
+    const lineCents = hasOverride
+      ? toCents(item.lineTotalOverride)
+      : quantity * rateCents;
 
     if (!Number.isSafeInteger(lineCents)) {
       throw new Error("Each line-item total must resolve to an exact amount of cents.");
