@@ -13033,8 +13033,158 @@ function CalendarPanel({
 
     {error && <div role="alert" style={{ ...messageStyle, marginTop: 18 }}>{error}</div>}
 
-    <div ref={(node) => { calendarSectionRefs.current["appointment-form"] = node; }} id="calendar-appointment-form" style={{ scrollMarginTop: 96 }} />
-  </section>;
+<div
+  ref={(node) => {
+    calendarSectionRefs.current["appointment-form"] = node;
+  }}
+  id="calendar-appointment-form"
+  style={{ scrollMarginTop: 96 }}
+/>
+
+{showForm && (
+  <form
+    key={editingAppointment?.id || "new-appointment"}
+    onSubmit={handleSubmit}
+    style={personForm}
+  >
+    <strong style={{ fontSize: 18 }}>
+      {editingAppointment ? "Edit appointment" : "Add an appointment"}
+    </strong>
+
+    <Field
+      name="title"
+      label="Appointment"
+      type="text"
+      placeholder="e.g. Client fitting"
+      defaultValue={editingAppointment?.title || ""}
+    />
+
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+        gap: 12,
+      }}
+    >
+      <Field
+        name="date"
+        label="Date"
+        type="date"
+        required
+        defaultValue={editingAppointment?.date || ""}
+      />
+      <Field
+        name="time"
+        label="Time"
+        type="time"
+        required
+        defaultValue={editingAppointment?.time || ""}
+      />
+    </div>
+
+    <label style={fieldStyle}>
+      Person
+      <select
+        name="personId"
+        defaultValue={editingAppointment?.personId || ""}
+        style={inputStyle}
+      >
+        <option value="">No person linked</option>
+        {people.map((person) => (
+          <option key={person.id} value={person.id}>
+            {person.name}
+          </option>
+        ))}
+      </select>
+    </label>
+
+    <label style={fieldStyle}>
+      Job
+      <select
+        name="jobId"
+        defaultValue={editingAppointment?.jobId || ""}
+        style={inputStyle}
+      >
+        <option value="">No job linked</option>
+        {jobs.map((job) => (
+          <option key={job.id} value={job.id}>
+            {job.title}{job.clientName ? " — " + job.clientName : ""}
+          </option>
+        ))}
+      </select>
+    </label>
+
+    {advancedScheduling && (
+      <div style={advancedScheduleFields}>
+        <Field
+          name="duration"
+          label="Duration (minutes)"
+          type="number"
+          placeholder="60"
+          defaultValue={String(editingAppointment?.duration || 60)}
+        />
+        <Field
+          name="buffer"
+          label="Buffer after (minutes)"
+          type="number"
+          placeholder="0"
+          defaultValue={String(editingAppointment?.buffer || 0)}
+        />
+        <label style={fieldStyle}>
+          Status
+          <select
+            name="status"
+            defaultValue={editingAppointment?.status || "Booked"}
+            style={inputStyle}
+          >
+            <option>Booked</option>
+            <option>Confirmed</option>
+            <option>Pending</option>
+            <option>Cancelled</option>
+          </select>
+        </label>
+      </div>
+    )}
+
+    <Field
+      name="notes"
+      label="Notes"
+      type="text"
+      placeholder="Optional notes"
+      defaultValue={editingAppointment?.notes || ""}
+      required={false}
+    />
+
+    <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 20 }}>
+      <button
+        type="submit"
+        disabled={saving}
+        style={{
+          ...primaryButton,
+          width: "auto",
+          marginTop: 0,
+          opacity: saving ? 0.7 : 1,
+        }}
+      >
+        {saving
+          ? "Saving…"
+          : editingAppointment
+            ? "Save changes"
+            : "Save appointment"}
+      </button>
+
+      <button
+        type="button"
+        onClick={cancelForm}
+        disabled={saving}
+        style={{ ...secondaryButton, width: "auto", marginTop: 0 }}
+      >
+        Cancel
+      </button>
+    </div>
+  </form>
+)}
+</section>;
 }
 
 function formatAppointmentDate(date, time) {
