@@ -1546,6 +1546,8 @@ export default function BizzibuddiAccountPage() {
             initialPersonId={deepLink.personId}
             people={people}
             account={account}
+            templates={productionTemplates}
+            onSaveProduction={saveProductionRecord}
             timeEntries={productionTimeEntries}
             onStartTimer={startProductionTimer}
             onStopTimer={stopProductionTimer}
@@ -3989,7 +3991,7 @@ function PeoplePanel({ people, jobs, appointments, invoices, productionRecords, 
   </section>;
 }
 
-function JobsPanel({ jobs, people, account, timeEntries, onStartTimer, onStopTimer, onCreateTimeEntry, onUpdateTimeEntry, onDeleteTimeEntry, onAddJob, onUpdateJob, onDeleteJob, initialJobId, initialPersonId, onNotify, onOpenProduction, onOpenJob, onBack }) {
+function JobsPanel({ jobs, people, account, templates, onSaveProduction, timeEntries, onStartTimer, onStopTimer, onCreateTimeEntry, onUpdateTimeEntry, onDeleteTimeEntry, onAddJob, onUpdateJob, onDeleteJob, initialJobId, initialPersonId, onNotify, onOpenProduction, onOpenJob, onBack }) {
   const [showForm, setShowForm] = useState(false);
   const [editingJob, setEditingJob] = useState(null);
   const [error, setError] = useState("");
@@ -4085,6 +4087,8 @@ function JobsPanel({ jobs, people, account, timeEntries, onStartTimer, onStopTim
 
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
+    let savedJob = null;
+    let createdNewJob = false;
 
     try {
       const job = {
@@ -4099,11 +4103,27 @@ function JobsPanel({ jobs, people, account, timeEntries, onStartTimer, onStopTim
           : Number(form.get("hourlyRate")),
       };
 
-      let savedJob;
+      const selectedTemplateId = !editingJob
+        ? String(form.get("productionTemplateId") || "")
+        : "";
+      const selectedTemplate = selectedTemplateId
+        ? (templates || []).find((template) => String(template.id) === selectedTemplateId)
+        : null;
+      const templateTasks = selectedTemplate
+        ? (selectedTemplate.tasks || [])
+            .map((task) => String(task.title || "").trim())
+            .filter(Boolean)
+        : [];
+
+      if (selectedTemplate && !templateTasks.length) {
+        throw new Error("The selected production template has no tasks. Add tasks to the template or choose another one.");
+      }
+
       if (editingJob) {
         savedJob = await onUpdateJob(editingJob.id, job);
       } else {
         savedJob = await onAddJob(job);
+        createdNewJob = true;
       }
 
       if (savedJob?.id && Object.keys(customFieldValues).length) {
@@ -4113,8 +4133,28 @@ function JobsPanel({ jobs, people, account, timeEntries, onStartTimer, onStopTim
         );
       }
 
+      if (!editingJob && selectedTemplate && savedJob?.id) {
+        const now = Date.now();
+        await onSaveProduction({
+          id: "production-" + now,
+          jobId: savedJob.id,
+          jobTitle: savedJob.title || job.title || "Untitled job",
+          stage: "Not started",
+          dueDate: job.dueDate || "",
+          notes: "",
+          tasks: templateTasks.map((title, index) => ({
+            id: "task-template-" + now + "-" + index,
+            title,
+            complete: false,
+          })),
+          updatedAt: new Date().toISOString(),
+        });
+      }
+
       if (!editingJob) {
-        onNotify?.("success", "Job created successfully.");
+        onNotify?.("success", selectedTemplate
+          ? "Job created and production template applied."
+          : "Job created successfully.");
       } else {
         setSelectedJobId(String(savedJob?.id || editingJob.id));
         onNotify?.("success", "Job updated successfully.");
@@ -4124,7 +4164,17 @@ function JobsPanel({ jobs, people, account, timeEntries, onStartTimer, onStopTim
       setEditingJob(null);
       setShowForm(false);
     } catch (requestError) {
-      setError(requestError.message || "We could not save this job.");
+      if (createdNewJob) {
+        // The job already exists. Close the form so another submit cannot create a duplicate.
+        formElement.reset();
+        setEditingJob(null);
+        setShowForm(false);
+        onNotify?.("error", "The job was created, but a follow-up step failed: " +
+          (requestError.message || "please review the job's details.") +
+          " Open the job to review it. You do not need to create it again.");
+      } else {
+        setError(requestError.message || "We could not save this job.");
+      }
     } finally {
       setSaving(false);
     }
@@ -4297,6 +4347,21 @@ function JobsPanel({ jobs, people, account, timeEntries, onStartTimer, onStopTim
             <option>Complete</option>
           </select>
         </label>
+        {(templates || []).length > 0 && (
+          <label style={fieldStyle}>Production template (optional)
+            <select name="productionTemplateId" defaultValue="" style={inputStyle}>
+              <option value="">Start without a template</option>
+              {(templates || []).map((template) => (
+                <option key={template.id} value={template.id}>
+                  {template.name} ({(template.tasks || []).length} tasks)
+                </option>
+              ))}
+            </select>
+            <small style={{ ...smallText, marginTop: 4 }}>
+              Choose a template to create the production task list automatically with this job.
+            </small>
+          </label>
+        )}
         <CustomFieldsEditor
           entityType="job"
           entityId={editingJob?.id || ""}
@@ -6541,6 +6606,7 @@ function ProductionPanel({ account, jobs, records, templates, timeEntries, initi
   const [manualTimeNotes, setManualTimeNotes] = useState("");
   const [editingTimeEntry, setEditingTimeEntry] = useState(null);
   const productionEditorRef = useRef(null);
+  const autoScrolledJobIdRef = useRef("");
 
   function scrollToProductionEditor() {
     const editor = productionEditorRef.current || document.getElementById("bizzibuddi-production-editor");
@@ -6705,6 +6771,29 @@ function ProductionPanel({ account, jobs, records, templates, timeEntries, initi
       setSelectedJobId(initialJobId);
     }
   }, [jobs, initialJobId]);
+
+  useEffect(() => {
+    const targetJobId = String(initialJobId || "");
+    if (!targetJobId || String(selectedJobId) !== targetJobId) return;
+    if (!jobs.some((job) => String(job.id) === targetJobId)) return;
+    if (autoScrolledJobIdRef.current === targetJobId) return;
+
+    let secondFrame = 0;
+    const firstFrame = window.requestAnimationFrame(() => {
+      secondFrame = window.requestAnimationFrame(() => {
+        const workItem = document.getElementById("bizzibuddi-production-work-item");
+        if (workItem) {
+          autoScrolledJobIdRef.current = targetJobId;
+          workItem.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      });
+    });
+
+    return () => {
+      window.cancelAnimationFrame(firstFrame);
+      if (secondFrame) window.cancelAnimationFrame(secondFrame);
+    };
+  }, [initialJobId, jobs, selectedJobId]);
 
   useEffect(() => {
     if (!jobs.some((job) => job.id === selectedJobId)) {

@@ -1,3 +1,20 @@
+# Unreleased — Production Templates During Job Creation
+
+### Added
+- Added an optional production-template selector to the New Job form.
+- When a template is selected, automatically creates its production record and incomplete task list with the new job.
+- Preserved the existing job-creation flow when no template is selected.
+
+### Improved
+- Opening Production from a job now scrolls to that job's Work item section.
+
+### Testing
+- Browser acceptance testing passed for template selection, automatic task creation, initial stage, task progress updates and persistence after refresh.
+- Confirmed jobs created without a template do not receive template tasks.
+- Confirmed existing job-level time-tracking controls and manual time-entry form remain available.
+- Production navigation scroll behaviour passed manual testing.
+- `npm run build` passed; the existing large-bundle warning remains non-blocking.
+
 # Unreleased — Recorded Labour on Invoices
 
 ### Added
