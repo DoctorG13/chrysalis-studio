@@ -12644,6 +12644,8 @@ function CalendarPanel({
   const [calendarView, setCalendarView] = useState("month");
   const [calendarCursor, setCalendarCursor] = useState(() => new Date());
   const [selectedAppointment, setSelectedAppointment] = useState(null);
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const calendarSectionRefs = useRef({});
   const advancedScheduling = hasBizzibuddiFeature(account?.plan, "advancedScheduling");
 
@@ -12749,19 +12751,28 @@ function CalendarPanel({
     }
   }
 
-  async function handleDelete(appointment) {
-    if (!window.confirm("Delete " + appointment.title + "? This will permanently remove this calendar entry.")) {
-      return;
-    }
+  function handleDelete(appointment) {
+  setError("");
+  setPendingDelete(appointment);
+}
 
-    setError("");
-    try {
-      await onDeleteAppointment(appointment.id);
-      setSelectedAppointment(null);
-    } catch (requestError) {
-      setError(requestError.message || "We could not delete this appointment.");
-    }
+async function confirmDeleteAppointment() {
+  if (!pendingDelete || deleting) return;
+
+  setError("");
+  setDeleting(true);
+
+  try {
+    await onDeleteAppointment(pendingDelete.id);
+    setSelectedAppointment(null);
+    setPendingDelete(null);
+  } catch (requestError) {
+    setError(requestError.message || "We could not delete this appointment.");
+    setPendingDelete(null);
+  } finally {
+    setDeleting(false);
   }
+}
 
   return <section style={cardStyle(940)}>
     <button type="button" onClick={onBack} style={textButton}>← Back to business</button>
@@ -13183,6 +13194,17 @@ function CalendarPanel({
       </button>
     </div>
   </form>
+)}
+
+{pendingDelete && (
+  <BizziBuddiConfirmDialog
+    title="Delete this appointment?"
+    message={`Delete ${pendingDelete.title}? This will permanently remove this calendar entry.`}
+    confirmLabel="Delete appointment"
+    onCancel={() => setPendingDelete(null)}
+    onConfirm={confirmDeleteAppointment}
+    busy={deleting}
+  />
 )}
 </section>;
 }
