@@ -1,3 +1,32 @@
+# Unreleased — Production Templates During Job Creation
+
+### Added
+- Added an optional production-template selector to the New Job form.
+- When a template is selected, automatically creates its production record and incomplete task list with the new job.
+- Preserved the existing job-creation flow when no template is selected.
+
+### Improved
+- Opening Production from a job now scrolls to that job's Work item section.
+
+### Testing
+- Browser acceptance testing passed for template selection, automatic task creation, initial stage, task progress updates and persistence after refresh.
+- Confirmed jobs created without a template do not receive template tasks.
+- Confirmed existing job-level time-tracking controls and manual time-entry form remain available.
+- Production navigation scroll behaviour passed manual testing.
+- `npm run build` passed; the existing large-bundle warning remains non-blocking.
+
+# Unreleased — Recorded Labour on Invoices
+
+### Added
+- Added an action to import completed time entries from the linked job into a Draft invoice as a recorded-labour line.
+- Kept recorded hours and the charge-out hourly rate visible as the basis for the calculated labour value.
+- Added a customer-facing line-total override for recorded labour, without changing the recorded quantity or hourly rate.
+- Persisted overridden invoice line totals through the existing invoice line-item storage and restored the override when reopening an invoice.
+- Updated invoice totals, balances and print preview/output to use the overridden line total.
+- Prevented duplicate recorded-labour lines on the same invoice.
+
+**Testing:** Production build and browser acceptance testing passed, including importing recorded labour, overriding the line total, saving and reopening the invoice, and verifying the printed invoice total. Regression test execution remains pending.
+
 ﻿# Unreleased — Job Photos
 
 ### Added

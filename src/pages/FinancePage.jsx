@@ -941,6 +941,77 @@ export default function FinancePage({
     setError("");
   }
 
+  function addRecordedLabourToInvoice() {
+    if (documentType !== "invoice" || !form) return;
+
+    if (String(form.status || "Draft").trim().toLowerCase() !== "draft") {
+      setError("Recorded labour can only be added to a Draft invoice.");
+      return;
+    }
+
+    const selectedJob = jobs.find(
+      (job) => String(job.id) === String(form.jobId || "")
+    );
+    if (!selectedJob) {
+      setError("Select the job linked to this invoice before adding recorded labour.");
+      return;
+    }
+
+    const existingLines = Array.isArray(form.lineItems) ? form.lineItems : [];
+    const alreadyAdded = existingLines.some((item) =>
+      String(item.recordedLabourJobId || "") === String(selectedJob.id) ||
+      /^Labour\s*[–-].*recorded hours$/i.test(String(item.description || "").trim())
+    );
+    if (alreadyAdded) {
+      setError("Recorded labour has already been added to this invoice. Edit the existing labour line instead.");
+      return;
+    }
+
+    const jobEntries = productionTimeEntries.filter((entry) =>
+      String(entry.jobId) === String(selectedJob.id) &&
+      Boolean(entry.stoppedAt) &&
+      Number(entry.durationSeconds || 0) > 0
+    );
+    const totalSeconds = jobEntries.reduce(
+      (sum, entry) => sum + Number(entry.durationSeconds || 0),
+      0
+    );
+    const hours = totalSeconds / 3600;
+    if (hours <= 0) {
+      setError("There are no completed time entries recorded for this job yet.");
+      return;
+    }
+
+    const jobRate = selectedJob.chargeOutHourlyRate;
+    const businessRate = businessProfile?.defaultChargeOutHourlyRate;
+    const effectiveRate = jobRate != null && jobRate !== ""
+      ? Number(jobRate)
+      : businessRate != null && businessRate !== ""
+        ? Number(businessRate)
+        : null;
+    if (effectiveRate == null || !Number.isFinite(effectiveRate) || effectiveRate < 0) {
+      setError("Set a customer charge-out hourly rate in Business Settings or on this job before adding labour.");
+      return;
+    }
+
+    const roundedHours = Math.round(hours * 100) / 100;
+    const rate = Math.round(effectiveRate * 100) / 100;
+    setForm((current) => ({
+      ...current,
+      lineItems: [
+        ...(Array.isArray(current?.lineItems) ? current.lineItems : []),
+        {
+          garmentType: "Other",
+          description: `Labour – ${roundedHours.toFixed(2)} recorded hours`,
+          quantity: roundedHours,
+          rate,
+          recordedLabourJobId: String(selectedJob.id),
+        },
+      ],
+    }));
+    setError("");
+  }
+
   function startNew() {
     setSelectedId("");
     setError("");
@@ -1097,12 +1168,9 @@ export default function FinancePage({
         ).reduce(
           (sum, item) =>
             sum +
-            Number(
-              item.quantity || 0
-            ) *
-              Number(
-                item.rate || 0
-              ),
+            (item.lineTotalOverride != null && item.lineTotalOverride !== ""
+              ? Number(item.lineTotalOverride || 0)
+              : Number(item.quantity || 0) * Number(item.rate || 0)),
           0
         ),
       [form]
@@ -1211,12 +1279,12 @@ export default function FinancePage({
                   item.rate || 0
                 ),
               lineTotal:
-                Number(
-                  item.quantity || 0
-                ) *
-                Number(
-                  item.rate || 0
-                ),
+                item.lineTotalOverride != null && item.lineTotalOverride !== ""
+                  ? Number(item.lineTotalOverride || 0)
+                  : Number(item.quantity || 0) * Number(item.rate || 0),
+              ...(item.lineTotalOverride != null && item.lineTotalOverride !== ""
+                ? { lineTotalOverride: Number(item.lineTotalOverride) }
+                : {}),
             })
           ),
       };
@@ -3214,6 +3282,30 @@ export default function FinancePage({
                   Line Items
                 </div>
 
+                {documentType === "invoice" && (
+                  <div style={{ margin: "0 0 14px", padding: 14, border: "1px solid rgba(0,180,219,.28)", borderRadius: 10, background: "rgba(0,180,219,.06)" }}>
+                    <div style={{ fontWeight: 700, marginBottom: 5 }}>Recorded labour</div>
+                    <div style={{ fontSize: 12, opacity: 0.78, marginBottom: 10 }}>
+                      Add completed time from the linked job. You can override the customer-facing labour total without changing the recorded hours or hourly rate.
+                    </div>
+                    <button
+                      type="button"
+                      onClick={addRecordedLabourToInvoice}
+                      style={secondaryButton}
+                      disabled={
+                        !form.jobId ||
+                        String(form.status || "Draft").trim().toLowerCase() !== "draft" ||
+                        (form.lineItems || []).some((item) =>
+                          String(item.recordedLabourJobId || "") === String(form.jobId) ||
+                          /^Labour\s*[–-].*recorded hours$/i.test(String(item.description || "").trim())
+                        )
+                      }
+                    >
+                      + Add labour from recorded time
+                    </button>
+                  </div>
+                )}
+
                 <div
                   style={{
                     display:
@@ -3345,22 +3437,25 @@ export default function FinancePage({
                         style={input}
                       />
 
-                      <div
-                        style={
-                          totalCell
-                        }
-                      >
-                        {money(
-                          Number(
-                            item.quantity ||
-                              0
-                          ) *
-                            Number(
-                              item.rate ||
-                                0
-                            )
-                        )}
-                      </div>
+                      {/^Labour\s*[–-].*recorded hours$/i.test(String(item.description || "").trim()) ? (
+                        <div style={{ display: "grid", gap: 3 }}>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            aria-label="Invoice labour total override"
+                            title="Customer-facing labour total. Change this to override the calculated amount."
+                            value={item.lineTotalOverride ?? Number(item.quantity || 0) * Number(item.rate || 0)}
+                            onChange={(e) => updateLine(index, "lineTotalOverride", e.target.value)}
+                            style={input}
+                          />
+                          <span style={{ fontSize: 10, color: "#888" }}>Override total</span>
+                        </div>
+                      ) : (
+                        <div style={totalCell}>
+                          {money(Number(item.quantity || 0) * Number(item.rate || 0))}
+                        </div>
+                      )}
 
                       <button
                         onClick={() =>

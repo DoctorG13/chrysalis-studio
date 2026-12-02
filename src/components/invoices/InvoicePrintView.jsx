@@ -55,7 +55,7 @@ export default function InvoicePrintView({ invoice, client, job }) {
         <thead><tr><th>Description</th><th className="qty">Qty</th><th className="money">Rate</th><th className="money">Amount</th></tr></thead>
         <tbody>
           {lineItems.length ? lineItems.map((item, index) => {
-            const lineTotal = Number(item.lineTotal ?? Number(item.quantity || 0) * Number(item.rate || 0));
+            const lineTotal = Number(item.lineTotalOverride ?? item.lineTotal ?? Number(item.quantity || 0) * Number(item.rate || 0));
             return <tr key={`${item.description}-${index}`}><td>{item.description || "Service"}</td><td className="qty">{item.quantity}</td><td className="money">{money(item.rate)}</td><td className="money">{money(lineTotal)}</td></tr>;
           }) : <tr><td colSpan="4">No line items</td></tr>}
         </tbody>
