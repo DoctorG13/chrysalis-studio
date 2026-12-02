@@ -9011,11 +9011,32 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
   const createInvoiceFormRef = useRef(null);
   const [editingInvoiceId, setEditingInvoiceId] = useState("");
   const [editingInvoiceForm, setEditingInvoiceForm] = useState({ personId: "", amount: "", issueDate: "", dueDate: "", description: "", lineItems: [] });
-  const [invoiceLineItems, setInvoiceLineItems] = useState([{ id: `invoice-line-${Date.now()}`, description: "", quantity: 1, rate: Number(account?.defaultHourlyRate) || 0, lineTotal: 0 }]);
-  const [success, setSuccess] = useState("");
+  const positiveDefaultInvoiceRate =
+    Number.isFinite(Number(account?.defaultHourlyRate)) &&
+    Number(account.defaultHourlyRate) > 0
+      ? Number(account.defaultHourlyRate)
+      : "";
+  const [invoiceLineItems, setInvoiceLineItems] = useState([{ id: `invoice-line-${Date.now()}`, description: "", quantity: 1, rate: positiveDefaultInvoiceRate, lineTotal: 0 }]);
+  const [createInvoiceError, setCreateInvoiceError] = useState("");
+  const [editInvoiceError, setEditInvoiceError] = useState("");
+
+  useEffect(() => {
+  if (positiveDefaultInvoiceRate === "") return;
+
+  setInvoiceLineItems((items) =>
+    items.map((item) =>
+      item.rate === "" || item.rate === 0
+        ? { ...item, rate: positiveDefaultInvoiceRate }
+        : item
+    )
+  );
+}, [positiveDefaultInvoiceRate]);
+
+  const [invoiceSuccess, setInvoiceSuccess] = useState(null);
   const [focusInvoiceId, setFocusInvoiceId] = useState("");
   const [pendingInvoiceRemoval, setPendingInvoiceRemoval] = useState(null);
   const [selectedInvoicePersonId, setSelectedInvoicePersonId] = useState("");
+  const [selectedInvoiceJobId, setSelectedInvoiceJobId] = useState("");
   const selectedInvoiceRef = useRef(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -9250,21 +9271,64 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
       const updated = { ...item, [field]: value };
       if (field === "quantity" || field === "rate") {
         updated.lineTotal = Math.round(Number(updated.quantity || 0) * Number(updated.rate || 0) * 100) / 100;
+        updated.lineTotalOverride = "";
+      }
+      if (field === "lineTotalOverride") {
+        updated.lineTotal = value === "" ? Math.round(Number(updated.quantity || 0) * Number(updated.rate || 0) * 100) / 100 : Number(value);
       }
       return updated;
     });
   }
 
   function invoiceLinesTotal(items) {
-    return Math.round(items.reduce((sum, item) => sum + (Number(item.quantity || 0) * Number(item.rate || 0)), 0) * 100) / 100;
+    return Math.round(items.reduce((sum, item) => {
+      const override = item.lineTotalOverride;
+      const lineTotal = override !== undefined && override !== null && override !== ""
+        ? Number(override)
+        : Number(item.quantity || 0) * Number(item.rate || 0);
+      return sum + (Number.isFinite(lineTotal) ? lineTotal : 0);
+    }, 0) * 100) / 100;
+  }
+
+  function importProductionTimeEntryToInvoice(entry) {
+    if (!entry?.id || !selectedInvoiceJobId || !entry.stoppedAt) return;
+    const durationSeconds = Number(entry.durationSeconds);
+    const savedRate = Number(entry.hourlyRate);
+    if (!Number.isFinite(durationSeconds) || durationSeconds <= 0 || !Number.isFinite(savedRate) || savedRate <= 0) return;
+    setInvoiceLineItems((current) => {
+      if (current.some((item) => String(item.timeEntryId || "") === String(entry.id))) return current;
+      const hours = Math.round((durationSeconds / 3600) * 100) / 100;
+      if (hours <= 0) return current;
+      const dateLabel = entry.startedAt ? new Date(entry.startedAt).toLocaleDateString("en-AU") : "Undated";
+      const description = [`Recorded labour — ${dateLabel}`, String(entry.notes || "").trim()].filter(Boolean).join(" · ");
+      return [...current, { id: `invoice-time-${entry.id}`, timeEntryId: entry.id, sourceType: "production-time", description, quantity: hours, rate: savedRate, lineTotal: Math.round(hours * savedRate * 100) / 100 }];
+    });
+  }
+
+  function importProductionTimeEntryToEditedInvoice(entry) {
+    if (!entry?.id || !editingInvoiceForm.jobId || !entry.stoppedAt) return;
+    const durationSeconds = Number(entry.durationSeconds);
+    const savedRate = Number(entry.hourlyRate);
+    if (!Number.isFinite(durationSeconds) || durationSeconds <= 0 || !Number.isFinite(savedRate) || savedRate <= 0) return;
+    setEditingInvoiceForm((current) => {
+      if (current.lineItems.some((item) => String(item.timeEntryId || "") === String(entry.id))) return current;
+      const hours = Math.round((durationSeconds / 3600) * 100) / 100;
+      if (hours <= 0) return current;
+      const dateLabel = entry.startedAt ? new Date(entry.startedAt).toLocaleDateString("en-AU") : "Undated";
+      const description = [`Recorded labour — ${dateLabel}`, String(entry.notes || "").trim()].filter(Boolean).join(" · ");
+      const lineItems = [...current.lineItems, { id: `invoice-time-${entry.id}`, timeEntryId: entry.id, sourceType: "production-time", description, quantity: hours, rate: savedRate, lineTotal: Math.round(hours * savedRate * 100) / 100 }];
+      const total = invoiceLinesTotal(lineItems);
+      return { ...current, lineItems, total, amount: total };
+    });
   }
 
   function startEditInvoice(invoice) {
     setError("");
-    setSuccess("");
+    setEditInvoiceError("");
+    setInvoiceSuccess(null);
     setEditingInvoiceId(invoice.id);
     const existingLines = Array.isArray(invoice.lineItems) && invoice.lineItems.length
-      ? invoice.lineItems.map((item, index) => ({ id: item.id || `invoice-edit-${index}`, description: item.description || "", quantity: Number(item.quantity) || 1, rate: Number(item.rate) || 0, lineTotal: Number(item.lineTotal ?? (Number(item.quantity || 1) * Number(item.rate || 0))) }))
+      ? invoice.lineItems.map((item, index) => ({ ...item, id: item.id || `invoice-edit-${index}`, description: item.description || "", quantity: Number(item.quantity) || 1, rate: Number(item.rate) || 0, lineTotal: Number(item.lineTotal ?? (Number(item.quantity || 1) * Number(item.rate || 0))), lineTotalOverride: item.lineTotalOverride ?? "" }))
       : [{ id: `legacy-${invoice.id}`, description: invoice.description || "", quantity: 1, rate: Number(invoice.amount || 0), lineTotal: Number(invoice.amount || 0) }];
     setEditingInvoiceForm({ personId: invoice.personId || "", jobId: invoice.jobId || "", notes: invoice.notes || "", amount: String(invoice.amount ?? ""), issueDate: invoice.issueDate || "", dueDate: invoice.dueDate || "", paymentTermsMode: invoice.paymentTermsMode || (invoice.dueDate ? "manual" : "none"), paymentTermsDays: Number(invoice.paymentTermsDays ?? 7), showQuantity: Boolean(invoice.showQuantity), showRate: Boolean(invoice.showRate), description: invoice.description || "", lineItems: existingLines });
     window.setTimeout(() => document.getElementById("invoice-edit-form-" + invoice.id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
@@ -9277,26 +9341,30 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
   async function submitEditInvoice(event, invoice) {
     event.preventDefault();
     if (saving) return;
-    setError("");
+    setEditInvoiceError("");
     setSaving(true);
     try {
-      const lineItems = editingInvoiceForm.lineItems.map(({ id, ...item }) => ({ description: String(item.description || "").trim(), quantity: Number(item.quantity), rate: Number(item.rate), lineTotal: Math.round(Number(item.quantity) * Number(item.rate) * 100) / 100 }));
-      if (!lineItems.length || lineItems.some((item) => !item.description || !Number.isFinite(item.quantity) || item.quantity <= 0 || !Number.isFinite(item.rate) || item.rate < 0)) {
-        setError("Each invoice item needs a description, a quantity greater than zero and a valid rate.");
+      const lineItems = editingInvoiceForm.lineItems.map(({ id, ...item }) => ({ ...item, description: String(item.description || "").trim(), quantity: Number(item.quantity), rate: Number(item.rate), lineTotal: item.lineTotalOverride !== undefined && item.lineTotalOverride !== "" ? Number(item.lineTotalOverride) : Math.round(Number(item.quantity) * Number(item.rate) * 100) / 100 }));
+      if (!lineItems.length || lineItems.some((item) => !item.description || !Number.isFinite(item.quantity) || item.quantity <= 0 || !Number.isFinite(item.rate) || item.rate <= 0)) {
+        setEditInvoiceError("Each invoice item needs a description, a quantity greater than zero and a rate greater than $0.00.");
         return;
       }
       const total = invoiceLinesTotal(lineItems);
+      if (total <= 0) {
+        setEditInvoiceError("This invoice has no chargeable items. Please enter a rate greater than $0.00 before saving.");
+        return;
+      }
       if (total < Number(invoice.amountPaid || 0)) {
         setError("The invoice total cannot be lower than payments already recorded.");
         return;
       }
       const updated = await onUpdateInvoice(invoice.id, { ...invoice, ...editingInvoiceForm, personId: editingInvoiceForm.personId || invoice.personId, jobId: editingInvoiceForm.jobId || invoice.jobId || "", notes: editingInvoiceForm.notes ?? invoice.notes ?? "", amount: total, description: lineItems.map((item) => item.description).join(", "), lineItems });
-      setSuccess("Invoice changes saved successfully.");
+      setInvoiceSuccess({ invoiceId: updated.id, message: "Invoice changes saved successfully." });
       setEditingInvoiceId("");
       setFocusInvoiceId(updated.id);
       window.setTimeout(() => document.getElementById("invoice-card-" + updated.id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
     } catch (requestError) {
-      setError(requestError.message || "We could not update this invoice.");
+      setEditInvoiceError(requestError.message || "We could not update this invoice.");
     } finally {
       setSaving(false);
     }
@@ -9380,8 +9448,11 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
 
   function startCreateInvoice() {
     setError("");
-    setSuccess("");
-    setInvoiceLineItems([{ id: `invoice-line-${Date.now()}`, description: "", quantity: 1, rate: Number(account?.defaultHourlyRate) || 0, lineTotal: 0 }]);
+    setCreateInvoiceError("");
+    setInvoiceSuccess(null);
+    setInvoiceLineItems([{ id: `invoice-line-${Date.now()}`, description: "", quantity: 1, rate: positiveDefaultInvoiceRate, lineTotal: 0 }]);
+    setSelectedInvoicePersonId("");
+    setSelectedInvoiceJobId("");
     setShowForm(true);
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
@@ -9397,21 +9468,26 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
 
   async function handleSubmit(event) {
     event.preventDefault();
-    setError("");
-    setSuccess("");
+    setCreateInvoiceError("");
+    setInvoiceSuccess(null);
     setSaving(true);
 
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const personId = String(form.get("personId") || "");
-    const lineItems = invoiceLineItems.map(({ id, ...item }) => ({ description: String(item.description || "").trim(), quantity: Number(item.quantity), rate: Number(item.rate), lineTotal: Math.round(Number(item.quantity) * Number(item.rate) * 100) / 100 }));
-    const invalidLines = !lineItems.length || lineItems.some((item) => !item.description || !Number.isFinite(item.quantity) || item.quantity <= 0 || !Number.isFinite(item.rate) || item.rate < 0);
+    const lineItems = invoiceLineItems.map(({ id, ...item }) => ({ ...item, description: String(item.description || "").trim(), quantity: Number(item.quantity), rate: Number(item.rate), lineTotal: item.lineTotalOverride !== undefined && item.lineTotalOverride !== "" ? Number(item.lineTotalOverride) : Math.round(Number(item.quantity) * Number(item.rate) * 100) / 100 }));
+    const invalidLines = !lineItems.length || lineItems.some((item) => !item.description || !Number.isFinite(item.quantity) || item.quantity <= 0 || !Number.isFinite(item.rate) || item.rate <= 0);
     if (invalidLines) {
-      setError("Each invoice item needs a description, a quantity greater than zero and a valid rate.");
+      setCreateInvoiceError("Each invoice item needs a description, a quantity greater than zero and a rate greater than $0.00.");
       setSaving(false);
       return;
     }
     const amount = invoiceLinesTotal(lineItems);
+    if (amount <= 0) {
+      setCreateInvoiceError("This invoice has no chargeable items. Please enter a rate greater than $0.00 before saving.");
+      setSaving(false);
+      return;
+    }
 
     try {
       const submitter = event.nativeEvent?.submitter;
@@ -9428,19 +9504,20 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
         paymentTermsDays: Number(form.get("paymentTermsDays") || 7),
         showQuantity: form.get("showQuantity") === "on",
         showRate: form.get("showRate") === "on",
-        jobId: String(form.get("jobId") || "").trim(),
+        jobId: String(selectedInvoiceJobId || "").trim(),
         notes: String(form.get("notes") || "").trim(),
         status,
       });
 
       if (createdInvoice?.id) setFocusInvoiceId(createdInvoice.id);
-      setSuccess(status === "Draft" ? "Draft invoice saved successfully." : "Invoice saved and issued successfully.");
+      setInvoiceSuccess({ invoiceId: createdInvoice?.id || "", message: status === "Draft" ? "Draft invoice saved successfully." : "Invoice saved and issued successfully." });
       formElement.reset();
       setSelectedInvoicePersonId("");
-      setInvoiceLineItems([{ id: `invoice-line-${Date.now()}`, description: "", quantity: 1, rate: Number(account?.defaultHourlyRate) || 0, lineTotal: 0 }]);
+      setSelectedInvoiceJobId("");
+      setInvoiceLineItems([{ id: `invoice-line-${Date.now()}`, description: "", quantity: 1, rate: positiveDefaultInvoiceRate, lineTotal: 0 }]);
       setShowForm(false);
     } catch (requestError) {
-      setError(requestError.message || "We could not save this invoice.");
+      setCreateInvoiceError(requestError.message || "We could not save this invoice.");
     } finally {
       setSaving(false);
     }
@@ -10027,7 +10104,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
     const invoiceRows = invoiceLines.map((item) => {
       const quantity = Number(item.quantity) || 0;
       const rate = Number(item.rate) || 0;
-      const lineTotal = Math.round(quantity * rate * 100) / 100;
+      const lineTotal = Number(item.lineTotal ?? (Math.round(quantity * rate * 100) / 100));
       return `<tr><td>${escapeHtml(item.description || "Item")}</td>${showQuantity ? `<td class="number">${escapeHtml(quantity.toLocaleString("en-AU", { maximumFractionDigits: 2 }))}</td>` : ""}${showRate ? `<td class="number">${escapeHtml(formatCurrency(rate))}</td>` : ""}<td class="number">${escapeHtml(formatCurrency(lineTotal))}</td></tr>`;
     }).join("");
     const amount = Number(invoice.amount || invoiceLines.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.rate || 0), 0));
@@ -10416,8 +10493,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
       <h2 style={sectionHeading}>Your finances.</h2>
       <p style={copyStyle}>Manage invoices, record payments against jobs and keep track of money received. Your financial records are stored with your BizziBuddi account.</p>
     </div>
-    {success && <p role="status" style={{ margin: "16px 0 0", padding: "11px 14px", border: "1px solid rgba(60,200,140,.45)", borderRadius: 9, background: "rgba(60,200,140,.10)", color: "#9BE7C0", fontWeight: 700 }}>{success}</p>}
-    {error && <p role="alert" style={{ margin: "12px 0", color: "#FFB0B0", fontSize: 13 }}>{error}</p>}
+    {error && <p role="alert" aria-live="assertive" style={{ margin: "12px 0 0", padding: "11px 14px", border: "1px solid rgba(239,68,68,.5)", borderRadius: 9, background: "rgba(239,68,68,.12)", color: "#FFB0B0", fontWeight: 700 }}>{error}</p>}
     <div style={financeSummary}>
       <div>
         <small style={smallText}>OUTSTANDING</small>
@@ -10441,7 +10517,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
       </div>
     </div>
 
-    {error && <div role="alert" style={{ ...messageStyle, marginTop: 18 }}>{error}</div>}
+
 
     <section
       id="finance-revenue"
@@ -11667,14 +11743,13 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
           </h3>
         </div>
       </div>
-
-    {showForm ? (
+{showForm ? (
         <form ref={createInvoiceFormRef} onSubmit={handleSubmit} style={{ ...personForm, scrollMarginTop: 124 }}>
           <strong style={{ fontSize: 18 }}>Create an invoice</strong>
 
           <label style={fieldStyle}>
             Client
-            <select required name="personId" value={selectedInvoicePersonId} onChange={(event) => setSelectedInvoicePersonId(event.target.value)} style={inputStyle}>
+            <select required name="personId" value={selectedInvoicePersonId} onChange={(event) => { setSelectedInvoicePersonId(event.target.value); setSelectedInvoiceJobId(""); }} style={inputStyle}>
               <option value="" disabled>Select a person</option>
               {people.map((person) => (
                 <option key={person.id} value={person.id}>{person.name}</option>
@@ -11685,26 +11760,41 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
 
           <label style={fieldStyle}>
             Related job (optional)
-            <select name="jobId" defaultValue="" style={inputStyle}>
+            <select name="jobId" value={selectedInvoiceJobId} onChange={(event) => setSelectedInvoiceJobId(event.target.value)} style={inputStyle}>
               <option value="">No job linked</option>
               {jobs.filter((job) => !selectedInvoicePersonId || job.personId === selectedInvoicePersonId).map((job) => (
                 <option key={job.id} value={job.id}>{job.title || "Untitled job"}</option>
               ))}
             </select>
           </label>
+          {selectedInvoiceJobId && (() => {
+            const jobEntries = timeEntries.filter((entry) => String(entry.jobId) === String(selectedInvoiceJobId) && entry.stoppedAt && Number(entry.durationSeconds) > 0);
+            const importedIds = new Set(invoiceLineItems.map((item) => String(item.timeEntryId || "")).filter(Boolean));
+            const availableEntries = jobEntries.filter((entry) => Number.isFinite(Number(entry.hourlyRate)) && Number(entry.hourlyRate) > 0);
+            return <div style={{ border: "1px solid " + BORDER, borderRadius: 10, padding: 12, display: "grid", gap: 8, marginTop: 8 }}>
+              <div><strong style={{ fontSize: 13 }}>Recorded production labour</strong><div style={{ ...smallText, marginTop: 3 }}>Import completed time entries for this job. The saved hourly rate is used; you can adjust the invoice line before saving.</div></div>
+              {availableEntries.length === 0 ? <div style={smallText}>No completed, rate-valued time entries are available for this job.</div> : availableEntries.map((entry) => {
+                const imported = importedIds.has(String(entry.id));
+                const hours = Math.round((Number(entry.durationSeconds) / 3600) * 100) / 100;
+                return <div key={entry.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", paddingTop: 8, borderTop: "1px solid " + BORDER }}><div><strong style={{ display: "block", fontSize: 12 }}>{entry.startedAt ? new Date(entry.startedAt).toLocaleString("en-AU") : "Date unavailable"}</strong><span style={{ color: MUTED, fontSize: 11 }}>{hours.toFixed(2)} hrs · {formatCurrency(entry.hourlyRate)}/hr{entry.notes ? " · " + entry.notes : ""}</span></div><button type="button" disabled={saving || imported} onClick={() => importProductionTimeEntryToInvoice(entry)} style={smallActionButton}>{imported ? "Already imported" : "Import labour"}</button></div>;
+              })}
+              {jobEntries.some((entry) => !Number.isFinite(Number(entry.hourlyRate)) || Number(entry.hourlyRate) <= 0) && <div role="note" style={{ color: "#FBBF24", fontSize: 11 }}>Some completed entries have no positive saved hourly rate and cannot be imported.</div>}
+            </div>;
+          })()}
           <div style={{ display: "grid", gap: 9, marginTop: 4 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <div><strong>Invoice items</strong><div style={{ ...smallText, marginTop: 3 }}>Enter each service or product separately. Line totals and invoice total calculate automatically.</div></div>
-              <button type="button" onClick={() => setInvoiceLineItems((items) => [...items, { id: `invoice-line-${Date.now()}-${items.length}`, description: "", quantity: 1, rate: Number(account?.defaultHourlyRate) || 0, lineTotal: 0 }])} disabled={saving} style={{ ...smallActionButton, minHeight: 38, padding: "8px 14px", fontWeight: 700 }}>+ Add another item</button>
+              <button type="button" onClick={() => setInvoiceLineItems((items) => [...items, { id: `invoice-line-${Date.now()}-${items.length}`, description: "", quantity: 1, rate: positiveDefaultInvoiceRate, lineTotal: 0 }])} disabled={saving} style={{ ...smallActionButton, minHeight: 38, padding: "8px 14px", fontWeight: 700 }}>+ Add another item</button>
             </div>
             {invoiceLineItems.map((item, index) => <div key={item.id} style={{ display: "grid", gridTemplateColumns: "minmax(180px, 2fr) minmax(75px, .65fr) minmax(100px, 1fr) minmax(95px, .8fr) auto", gap: 8, alignItems: "end" }}>
               <label style={fieldStyle}>Description<input value={item.description} onChange={(event) => setInvoiceLineItems((items) => updateInvoiceLine(items, index, "description", event.target.value))} maxLength={200} placeholder="e.g. Alterations" disabled={saving} style={inputStyle} /></label>
               <label style={fieldStyle}>Qty<input type="number" min="0.01" step="0.01" value={item.quantity} onChange={(event) => setInvoiceLineItems((items) => updateInvoiceLine(items, index, "quantity", event.target.value))} disabled={saving} style={inputStyle} /></label>
-              <label style={fieldStyle}>Rate (AUD)<input type="number" min="0" step="0.01" value={item.rate} onChange={(event) => setInvoiceLineItems((items) => updateInvoiceLine(items, index, "rate", event.target.value))} disabled={saving} style={inputStyle} /></label>
-              <div style={{ ...fieldStyle, marginBottom: 0 }}><span>Line total</span><strong style={{ display: "block", ...inputStyle, minHeight: 44, boxSizing: "border-box" }}>{formatCurrency(Number(item.quantity || 0) * Number(item.rate || 0))}</strong></div>
+              <label style={fieldStyle}>Rate (AUD)<input type="number" min="0.01" step="0.01" value={item.rate} onChange={(event) => setInvoiceLineItems((items) => updateInvoiceLine(items, index, "rate", event.target.value))} disabled={saving} style={inputStyle} /></label>
+              <label style={fieldStyle}>Line total (AUD)<input type="number" min="0" step="0.01" value={item.lineTotalOverride ?? ""} placeholder={(Number(item.quantity || 0) * Number(item.rate || 0)).toFixed(2)} onChange={(event) => setInvoiceLineItems((items) => updateInvoiceLine(items, index, "lineTotalOverride", event.target.value))} disabled={saving} style={inputStyle} /></label>
               <button type="button" disabled={saving || invoiceLineItems.length <= 1} onClick={() => setInvoiceLineItems((items) => items.filter((_, itemIndex) => itemIndex !== index))} style={{ ...smallActionButton, marginBottom: 0 }}>Remove</button>
             </div>)}
             <div style={{ display: "flex", justifyContent: "flex-end", borderTop: `1px solid ${BORDER}`, paddingTop: 12 }}><strong style={{ fontSize: 20 }}>Invoice total: {formatCurrency(invoiceLinesTotal(invoiceLineItems))}</strong></div>
+            {createInvoiceError && <p role="alert" aria-live="assertive" style={{ margin: "8px 0 0", color: "#FFB0B0", fontSize: 13, lineHeight: 1.5 }}>{createInvoiceError}</p>}
           </div>
           <div style={{ display: "flex", gap: 18, flexWrap: "wrap", margin: "4px 0 12px" }}>
             <label style={{ display: "flex", alignItems: "center", gap: 8, ...smallText }}><input type="checkbox" name="showQuantity" /> Show quantity on invoice</label>
@@ -11720,8 +11810,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
             Notes (optional)
             <textarea name="notes" rows={3} maxLength={1000} placeholder="Additional information for your records" style={{ ...inputStyle, padding: "12px 15px", minHeight: 88, resize: "vertical" }} />
           </label>
-
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 20 }}>
+<div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 20 }}>
             <button
               type="submit"
               name="invoiceAction"
@@ -12252,6 +12341,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
               </div>
             )}
           </article>
+            {invoiceSuccess && String(invoiceSuccess.invoiceId) === String(invoice.id) && <p role="status" aria-live="polite" style={{ margin: "8px 0 0 22px", padding: "9px 12px", border: "1px solid rgba(60,200,140,.45)", borderRadius: 8, background: "rgba(60,200,140,.10)", color: "#9BE7C0", fontWeight: 700, fontSize: 13 }}>{invoiceSuccess.message}</p>}
             {editingInvoiceId === invoice.id && (
               <form id={"invoice-edit-form-" + invoice.id} onSubmit={(event) => submitEditInvoice(event, invoice)} style={{ marginTop: 10, marginLeft: 22, padding: 16, scrollMarginTop: 124, border: "1px solid rgba(0,180,219,.5)", borderLeft: "4px solid rgba(0,210,255,.98)", borderRadius: 10, background: "rgba(0,180,219,.065)", boxShadow: "0 8px 24px rgba(0,0,0,.18)" }}>
                 <strong style={{ display: "block", marginBottom: 10 }}>EDIT INVOICE {invoice.number}</strong>
@@ -12260,6 +12350,12 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
                     <select value={editingInvoiceForm.personId} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, personId: event.target.value }))} required disabled={saving} style={inputStyle}>
                       <option value="">Select person</option>
                       {people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+                    </select>
+                  </label>
+                  <label style={fieldStyle}>Related job
+                    <select value={editingInvoiceForm.jobId || ""} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, jobId: event.target.value }))} disabled={saving} style={inputStyle}>
+                      <option value="">No job linked</option>
+                      {jobs.filter((job) => !editingInvoiceForm.personId || job.personId === editingInvoiceForm.personId).map((job) => <option key={job.id} value={job.id}>{job.title || "Untitled job"}</option>)}
                     </select>
                   </label>
                   <label style={fieldStyle}>Issue date
@@ -12275,18 +12371,25 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
                   <label style={{ display: "flex", alignItems: "center", gap: 8, ...smallText }}><input type="checkbox" checked={Boolean(editingInvoiceForm.showQuantity)} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, showQuantity: event.target.checked }))} disabled={saving} /> Show quantity on invoice</label>
                   <label style={{ display: "flex", alignItems: "center", gap: 8, ...smallText }}><input type="checkbox" checked={Boolean(editingInvoiceForm.showRate)} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, showRate: event.target.checked }))} disabled={saving} /> Show rate on invoice</label>
                 </div>
+                {editingInvoiceForm.jobId && (() => {
+                  const jobEntries = timeEntries.filter((entry) => String(entry.jobId) === String(editingInvoiceForm.jobId) && entry.stoppedAt && Number(entry.durationSeconds) > 0);
+                  const importedIds = new Set(editingInvoiceForm.lineItems.map((item) => String(item.timeEntryId || "")).filter(Boolean));
+                  const availableEntries = jobEntries.filter((entry) => Number.isFinite(Number(entry.hourlyRate)) && Number(entry.hourlyRate) > 0);
+                  return <div style={{ border: "1px solid " + BORDER, borderRadius: 10, padding: 12, display: "grid", gap: 8, marginTop: 8 }}><div><strong style={{ fontSize: 13 }}>Recorded production labour</strong><div style={{ ...smallText, marginTop: 3 }}>Import completed time entries for this job. Already imported entries are protected against duplication.</div></div>{availableEntries.length === 0 ? <div style={smallText}>No completed, rate-valued time entries are available for this job.</div> : availableEntries.map((entry) => { const imported = importedIds.has(String(entry.id)); const hours = Math.round((Number(entry.durationSeconds) / 3600) * 100) / 100; return <div key={entry.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", paddingTop: 8, borderTop: "1px solid " + BORDER }}><div><strong style={{ display: "block", fontSize: 12 }}>{entry.startedAt ? new Date(entry.startedAt).toLocaleString("en-AU") : "Date unavailable"}</strong><span style={{ color: MUTED, fontSize: 11 }}>{hours.toFixed(2)} hrs · {formatCurrency(entry.hourlyRate)}/hr{entry.notes ? " · " + entry.notes : ""}</span></div><button type="button" disabled={saving || imported} onClick={() => importProductionTimeEntryToEditedInvoice(entry)} style={smallActionButton}>{imported ? "Already imported" : "Import labour"}</button></div>; })}</div>;
+                })()}
                 <div style={{ display: "grid", gap: 9, marginTop: 12 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}><strong>Invoice items</strong><button type="button" disabled={saving} onClick={() => setEditingInvoiceForm((current) => ({ ...current, lineItems: [...current.lineItems, { id: `invoice-edit-${Date.now()}-${current.lineItems.length}`, description: "", quantity: 1, rate: Number(account?.defaultHourlyRate) || 0, lineTotal: 0 }] }))} style={smallActionButton}>+ Add another item</button></div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}><strong>Invoice items</strong><button type="button" disabled={saving} onClick={() => setEditingInvoiceForm((current) => ({ ...current, lineItems: [...current.lineItems, { id: `invoice-edit-${Date.now()}-${current.lineItems.length}`, description: "", quantity: 1, rate: positiveDefaultInvoiceRate, lineTotal: 0 }] }))} style={smallActionButton}>+ Add another item</button></div>
                   {editingInvoiceForm.lineItems.map((item, index) => <div key={item.id || index} style={{ display: "grid", gridTemplateColumns: "minmax(160px, 2fr) minmax(70px, .65fr) minmax(95px, 1fr) minmax(90px, .8fr) auto", gap: 8, alignItems: "end" }}>
                     <label style={fieldStyle}>Description<input value={item.description} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, lineItems: updateInvoiceLine(current.lineItems, index, "description", event.target.value) }))} disabled={saving} style={inputStyle} /></label>
                     <label style={fieldStyle}>Qty<input type="number" min="0.01" step="0.01" value={item.quantity} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, lineItems: updateInvoiceLine(current.lineItems, index, "quantity", event.target.value) }))} disabled={saving} style={inputStyle} /></label>
-                    <label style={fieldStyle}>Rate (AUD)<input type="number" min="0" step="0.01" value={item.rate} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, lineItems: updateInvoiceLine(current.lineItems, index, "rate", event.target.value) }))} disabled={saving} style={inputStyle} /></label>
-                    <div style={{ ...fieldStyle, marginBottom: 0 }}>Line total<strong style={{ display: "block", ...inputStyle, minHeight: 44, boxSizing: "border-box" }}>{formatCurrency(Number(item.quantity || 0) * Number(item.rate || 0))}</strong></div>
+                    <label style={fieldStyle}>Rate (AUD)<input type="number" min="0.01" step="0.01" value={item.rate} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, lineItems: updateInvoiceLine(current.lineItems, index, "rate", event.target.value) }))} disabled={saving} style={inputStyle} /></label>
+                    <label style={fieldStyle}>Line total (AUD)<input type="number" min="0" step="0.01" value={item.lineTotalOverride ?? ""} placeholder={(Number(item.quantity || 0) * Number(item.rate || 0)).toFixed(2)} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, lineItems: updateInvoiceLine(current.lineItems, index, "lineTotalOverride", event.target.value) }))} disabled={saving} style={inputStyle} /></label>
                     <button type="button" disabled={saving || editingInvoiceForm.lineItems.length <= 1} onClick={() => setEditingInvoiceForm((current) => ({ ...current, lineItems: current.lineItems.filter((_, itemIndex) => itemIndex !== index) }))} style={{ ...smallActionButton, marginBottom: 0 }}>Remove</button>
                   </div>)}
                   <div style={{ textAlign: "right", borderTop: `1px solid ${BORDER}`, paddingTop: 10 }}><strong>Total: {formatCurrency(invoiceLinesTotal(editingInvoiceForm.lineItems))}</strong></div>
+                  {editInvoiceError && <p role="alert" aria-live="assertive" style={{ margin: "8px 0 0", color: "#FFB0B0", fontSize: 13, lineHeight: 1.5 }}>{editInvoiceError}</p>}
                 </div>
-                <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
+<div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
                   <button type="button" onClick={cancelEditInvoice} disabled={saving} style={smallActionButton}>Cancel</button>
                   <button type="submit" disabled={saving} style={smallActionButton}>{saving ? "Saving…" : "Save changes"}</button>
                 </div>

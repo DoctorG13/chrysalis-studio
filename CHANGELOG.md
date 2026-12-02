@@ -8,7 +8,7 @@
 - Updated invoice totals, balances and print preview/output to use the overridden line total.
 - Prevented duplicate recorded-labour lines on the same invoice.
 
-**Testing:** Existing money, invoice/payment-allocation, workflow and production-build checks passed. Added regression coverage for overridden line totals, precision validation, quote subtotal consistency and invoice balance reconciliation; execution of the new regression tests and browser acceptance testing are pending.
+**Testing:** Production build and browser acceptance testing passed, including importing recorded labour, overriding the line total, saving and reopening the invoice, and verifying the printed invoice total. Regression test execution remains pending.
 
 ﻿# Unreleased — Job Photos
 

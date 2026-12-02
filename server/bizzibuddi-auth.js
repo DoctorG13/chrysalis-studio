@@ -1255,11 +1255,18 @@ function validateInvoicePayload(payload, taxSettings = null) {
     if (!Number.isSafeInteger(lineTotalCents) || lineTotalCents < 0 || lineTotalCents > 10000000000) {
       throw new Error("Invoice line total is outside the supported range.");
     }
+    const timeEntryId = String(item?.timeEntryId || "").trim();
+    const sourceType = timeEntryId ? String(item?.sourceType || "").trim() : "";
+    if (timeEntryId && sourceType !== "production-time") {
+      throw new Error(`Invoice line ${index + 1} has an unsupported labour source.`);
+    }
     return {
       description: itemDescription,
       quantity,
       rateCents,
       lineTotalCents,
+      timeEntryId: timeEntryId || null,
+      sourceType: sourceType || null,
     };
   }) : [];
 
@@ -1343,7 +1350,8 @@ function toInvoicePayment(row) {
 function getInvoiceLineItems(userId, invoiceId) {
   return getDatabase()
     .prepare(
-      `SELECT id, description, quantity, rate_cents, line_total_cents, sort_order
+      `SELECT id, description, quantity, rate_cents, line_total_cents, sort_order,
+              time_entry_id, source_type
        FROM bizzibuddi_invoice_line_items
        WHERE invoice_id = ? AND user_id = ?
        ORDER BY sort_order, id`
@@ -1357,6 +1365,7 @@ function getInvoiceLineItems(userId, invoiceId) {
       return {
         id: row.id,
         description: row.description,
+        ...(row.time_entry_id ? { timeEntryId: row.time_entry_id, sourceType: row.source_type || "production-time" } : {}),
         quantity,
         rate: fromCents(rateCents),
         lineTotal: fromCents(lineTotalCents),
@@ -1614,6 +1623,33 @@ function getInvoiceTaxSettings(userId) {
   ).get(userId) || { tax_registered: 0, tax_label: "GST", tax_rate_basis_points: 0 };
 }
 
+function assertInvoiceTimeEntries(userId, invoiceId, jobId, lineItems) {
+  const linkedEntries = lineItems.filter((item) => item.timeEntryId);
+  if (!linkedEntries.length) return;
+  if (!jobId) throw new Error("Link this invoice to the job before importing recorded labour.");
+  const database = getDatabase();
+  const findEntry = database.prepare(
+    `SELECT id, job_id, stopped_at, duration_seconds, hourly_rate_cents
+     FROM bizzibuddi_production_time_entries
+     WHERE id = ? AND user_id = ?`
+  );
+  const findExisting = database.prepare(
+    `SELECT invoice_id FROM bizzibuddi_invoice_line_items
+     WHERE user_id = ? AND time_entry_id = ? AND invoice_id <> ? LIMIT 1`
+  );
+  for (const item of linkedEntries) {
+    const entry = findEntry.get(item.timeEntryId, userId);
+    if (!entry || entry.job_id !== jobId || !entry.stopped_at ||
+        Number(entry.duration_seconds || 0) <= 0 ||
+        Number(entry.hourly_rate_cents || 0) <= 0) {
+      throw new Error("A recorded labour entry is no longer available for this job. Refresh and try again.");
+    }
+    if (findExisting.get(userId, item.timeEntryId, invoiceId || "") ) {
+      throw new Error("A recorded labour entry has already been added to another invoice.");
+    }
+  }
+}
+
 function replaceInvoiceLineItems(userId, invoiceId, lineItems, now) {
   const database = getDatabase();
   database.prepare(
@@ -1621,12 +1657,12 @@ function replaceInvoiceLineItems(userId, invoiceId, lineItems, now) {
   ).run(invoiceId, userId);
   const insert = database.prepare(
     `INSERT INTO bizzibuddi_invoice_line_items
-     (id, user_id, invoice_id, sort_order, description, quantity, rate_cents, line_total_cents, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     (id, user_id, invoice_id, sort_order, description, quantity, rate_cents, line_total_cents, time_entry_id, source_type, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
   lineItems.forEach((item, index) => insert.run(
     randomUUID(), userId, invoiceId, index, item.description, item.quantity,
-    item.rateCents, item.lineTotalCents, now, now
+    item.rateCents, item.lineTotalCents, item.timeEntryId || null, item.sourceType || null, now, now
   ));
 }
 
@@ -1818,6 +1854,7 @@ function createInvoice(userId, payload, parentInvoiceId = null) {
   const database = getDatabase();
   database.exec("BEGIN IMMEDIATE");
   try {
+    if (values.hasLineItems) assertInvoiceTimeEntries(userId, null, job?.id || parent?.job_id || null, values.lineItems);
     database.prepare(
       `INSERT INTO bizzibuddi_invoices (
         id, user_id, person_id, number, amount, status, issue_date, due_date,
@@ -1850,6 +1887,7 @@ function createInvoice(userId, payload, parentInvoiceId = null) {
     paymentActivity: [],
     lineItems: values.lineItems.map((item) => ({
       id: null, description: item.description, quantity: item.quantity,
+      ...(item.timeEntryId ? { timeEntryId: item.timeEntryId, sourceType: item.sourceType } : {}),
       rate: fromCents(item.rateCents), lineTotal: fromCents(item.lineTotalCents),
     })),
   });
@@ -1897,6 +1935,8 @@ function updateInvoice(userId, invoiceId, payload) {
       database.exec("ROLLBACK");
       return null;
     }
+
+    if (values.hasLineItems) assertInvoiceTimeEntries(userId, invoiceId, job?.id || null, values.lineItems);
 
     // Editing document content must not be blocked solely because the invoice
     // has been issued. Financial safeguards below still prevent reducing the

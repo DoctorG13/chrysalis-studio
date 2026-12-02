@@ -963,6 +963,17 @@ const MIGRATIONS = [
         ON bizzibuddi_job_photos(user_id, job_id, category, created_at);
     `,
   },
+  {
+    version: 38,
+    name: "bizzibuddi-invoice-recorded-labour-links",
+    sql: `
+      ALTER TABLE bizzibuddi_invoice_line_items ADD COLUMN time_entry_id TEXT;
+      ALTER TABLE bizzibuddi_invoice_line_items ADD COLUMN source_type TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_bizzibuddi_invoice_time_entry_once
+        ON bizzibuddi_invoice_line_items(user_id, time_entry_id)
+        WHERE time_entry_id IS NOT NULL;
+    `,
+  },
 ];
 
 function assertSupportedNode() {
