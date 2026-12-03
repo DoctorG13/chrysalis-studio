@@ -974,6 +974,14 @@ const MIGRATIONS = [
         WHERE time_entry_id IS NOT NULL;
     `,
   },
+  {
+    version: 39,
+    name: "bizzibuddi-workspace-appearance-preferences",
+    sql: `
+      ALTER TABLE workspaces ADD COLUMN accent_color TEXT NOT NULL DEFAULT '#2563EB';
+      ALTER TABLE workspaces ADD COLUMN appearance_mode TEXT NOT NULL DEFAULT 'dark';
+    `,
+  },
 ];
 
 function assertSupportedNode() {

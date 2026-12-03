@@ -10,7 +10,7 @@ const COOKIE_NAME = "bizzibuddi_session";
 const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const MAX_LOGIN_ATTEMPTS = 10;
-const MAX_BODY_BYTES = 64 * 1024;
+const MAX_BODY_BYTES = 5 * 1024 * 1024;
 const SCRYPT_N = 32768;
 const SCRYPT_R = 8;
 const SCRYPT_P = 3;
@@ -270,7 +270,8 @@ function toAccount(user) {
               payment_bank_account_name, payment_bank_bsb, payment_bank_account_number,
               payment_payid, payment_instructions, payment_methods_json,
               default_hourly_rate_cents, default_charge_out_hourly_rate_cents,
-              tax_registered, tax_label, tax_rate_basis_points, tax_registration_number
+              tax_registered, tax_label, tax_rate_basis_points, tax_registration_number,
+              accent_color, appearance_mode
        FROM workspaces
        WHERE owner_user_id = ?
        ORDER BY created_at
@@ -314,6 +315,8 @@ function toAccount(user) {
     taxLabel: workspace?.tax_label || "GST",
     taxRate: Number(workspace?.tax_rate_basis_points || 0) / 100,
     taxRegistrationNumber: workspace?.tax_registration_number || "",
+    accentColor: workspace?.accent_color || "#2563EB",
+    appearanceMode: workspace?.appearance_mode || "dark",
   };
 }
 
@@ -433,7 +436,8 @@ function updateAccount(userId, payload) {
               payment_bank_bsb, payment_bank_account_number, payment_payid,
               payment_instructions, payment_methods_json, default_hourly_rate_cents,
               default_charge_out_hourly_rate_cents, tax_registered, tax_label,
-              tax_rate_basis_points, tax_registration_number
+              tax_rate_basis_points, tax_registration_number,
+              accent_color, appearance_mode
        FROM workspaces
        WHERE owner_user_id = ?
        ORDER BY created_at
@@ -516,6 +520,19 @@ function updateAccount(userId, payload) {
     throw new Error("Tax registration number must be 80 characters or fewer.");
   }
 
+  const requestedAccentColor = payload?.accentColor === undefined
+    ? (workspace.accent_color || "#2563EB")
+    : String(payload.accentColor || "").trim();
+  if (!/^#[0-9a-fA-F]{6}$/.test(requestedAccentColor)) {
+    throw new Error("Accent colour must be a six-digit hexadecimal colour.");
+  }
+  const requestedAppearanceMode = payload?.appearanceMode === undefined
+    ? (workspace.appearance_mode || "dark")
+    : String(payload.appearanceMode || "").trim();
+  if (!["dark", "light", "system"].includes(requestedAppearanceMode)) {
+    throw new Error("Choose a valid appearance preference.");
+  }
+
   const profileText = (key, existing, max, label) => {
     const value = payload?.[key] === undefined ? (existing || "") : String(payload[key] || "").trim();
     if (value.length > max) throw new Error(`${label} must be ${max} characters or fewer.`);
@@ -550,7 +567,7 @@ function updateAccount(userId, payload) {
              payment_payid = ?, payment_instructions = ?, payment_methods_json = ?,
              default_hourly_rate_cents = ?, default_charge_out_hourly_rate_cents = ?,
              tax_registered = ?, tax_label = ?, tax_rate_basis_points = ?,
-             tax_registration_number = ?, updated_at = ?
+             tax_registration_number = ?, accent_color = ?, appearance_mode = ?, updated_at = ?
          WHERE id = ? AND owner_user_id = ?`
       ).run(business, nextPlan, nextType, JSON.stringify(terminology),
         businessPhone, businessEmail, businessAddress, businessWebsite,
@@ -558,6 +575,7 @@ function updateAccount(userId, payload) {
         paymentPayId, paymentInstructions, JSON.stringify(paymentMethods),
         requestedDefaultHourlyRate, requestedChargeOutRate, requestedTaxRegistered ? 1 : 0,
         requestedTaxLabel, requestedTaxRateBasisPoints, requestedTaxRegistrationNumber,
+        requestedAccentColor, requestedAppearanceMode,
         new Date().toISOString(), workspace.id, userId);
     } else {
       db.prepare(
@@ -568,7 +586,7 @@ function updateAccount(userId, payload) {
              payment_payid = ?, payment_instructions = ?, payment_methods_json = ?,
              default_hourly_rate_cents = ?, default_charge_out_hourly_rate_cents = ?,
              tax_registered = ?, tax_label = ?, tax_rate_basis_points = ?,
-             tax_registration_number = ?, updated_at = ?
+             tax_registration_number = ?, accent_color = ?, appearance_mode = ?, updated_at = ?
          WHERE id = ? AND owner_user_id = ?`
       ).run(business, nextType, JSON.stringify(terminology),
         businessPhone, businessEmail, businessAddress, businessWebsite,
@@ -576,6 +594,7 @@ function updateAccount(userId, payload) {
         paymentPayId, paymentInstructions, JSON.stringify(paymentMethods),
         requestedDefaultHourlyRate, requestedChargeOutRate, requestedTaxRegistered ? 1 : 0,
         requestedTaxLabel, requestedTaxRateBasisPoints, requestedTaxRegistrationNumber,
+        requestedAccentColor, requestedAppearanceMode,
         new Date().toISOString(), workspace.id, userId);
     }
 
@@ -1255,18 +1274,11 @@ function validateInvoicePayload(payload, taxSettings = null) {
     if (!Number.isSafeInteger(lineTotalCents) || lineTotalCents < 0 || lineTotalCents > 10000000000) {
       throw new Error("Invoice line total is outside the supported range.");
     }
-    const timeEntryId = String(item?.timeEntryId || "").trim();
-    const sourceType = timeEntryId ? String(item?.sourceType || "").trim() : "";
-    if (timeEntryId && sourceType !== "production-time") {
-      throw new Error(`Invoice line ${index + 1} has an unsupported labour source.`);
-    }
     return {
       description: itemDescription,
       quantity,
       rateCents,
       lineTotalCents,
-      timeEntryId: timeEntryId || null,
-      sourceType: sourceType || null,
     };
   }) : [];
 
@@ -1350,8 +1362,7 @@ function toInvoicePayment(row) {
 function getInvoiceLineItems(userId, invoiceId) {
   return getDatabase()
     .prepare(
-      `SELECT id, description, quantity, rate_cents, line_total_cents, sort_order,
-              time_entry_id, source_type
+      `SELECT id, description, quantity, rate_cents, line_total_cents, sort_order
        FROM bizzibuddi_invoice_line_items
        WHERE invoice_id = ? AND user_id = ?
        ORDER BY sort_order, id`
@@ -1365,7 +1376,6 @@ function getInvoiceLineItems(userId, invoiceId) {
       return {
         id: row.id,
         description: row.description,
-        ...(row.time_entry_id ? { timeEntryId: row.time_entry_id, sourceType: row.source_type || "production-time" } : {}),
         quantity,
         rate: fromCents(rateCents),
         lineTotal: fromCents(lineTotalCents),
@@ -1623,33 +1633,6 @@ function getInvoiceTaxSettings(userId) {
   ).get(userId) || { tax_registered: 0, tax_label: "GST", tax_rate_basis_points: 0 };
 }
 
-function assertInvoiceTimeEntries(userId, invoiceId, jobId, lineItems) {
-  const linkedEntries = lineItems.filter((item) => item.timeEntryId);
-  if (!linkedEntries.length) return;
-  if (!jobId) throw new Error("Link this invoice to the job before importing recorded labour.");
-  const database = getDatabase();
-  const findEntry = database.prepare(
-    `SELECT id, job_id, stopped_at, duration_seconds, hourly_rate_cents
-     FROM bizzibuddi_production_time_entries
-     WHERE id = ? AND user_id = ?`
-  );
-  const findExisting = database.prepare(
-    `SELECT invoice_id FROM bizzibuddi_invoice_line_items
-     WHERE user_id = ? AND time_entry_id = ? AND invoice_id <> ? LIMIT 1`
-  );
-  for (const item of linkedEntries) {
-    const entry = findEntry.get(item.timeEntryId, userId);
-    if (!entry || entry.job_id !== jobId || !entry.stopped_at ||
-        Number(entry.duration_seconds || 0) <= 0 ||
-        Number(entry.hourly_rate_cents || 0) <= 0) {
-      throw new Error("A recorded labour entry is no longer available for this job. Refresh and try again.");
-    }
-    if (findExisting.get(userId, item.timeEntryId, invoiceId || "") ) {
-      throw new Error("A recorded labour entry has already been added to another invoice.");
-    }
-  }
-}
-
 function replaceInvoiceLineItems(userId, invoiceId, lineItems, now) {
   const database = getDatabase();
   database.prepare(
@@ -1657,12 +1640,12 @@ function replaceInvoiceLineItems(userId, invoiceId, lineItems, now) {
   ).run(invoiceId, userId);
   const insert = database.prepare(
     `INSERT INTO bizzibuddi_invoice_line_items
-     (id, user_id, invoice_id, sort_order, description, quantity, rate_cents, line_total_cents, time_entry_id, source_type, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     (id, user_id, invoice_id, sort_order, description, quantity, rate_cents, line_total_cents, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
   lineItems.forEach((item, index) => insert.run(
     randomUUID(), userId, invoiceId, index, item.description, item.quantity,
-    item.rateCents, item.lineTotalCents, item.timeEntryId || null, item.sourceType || null, now, now
+    item.rateCents, item.lineTotalCents, now, now
   ));
 }
 
@@ -1854,7 +1837,6 @@ function createInvoice(userId, payload, parentInvoiceId = null) {
   const database = getDatabase();
   database.exec("BEGIN IMMEDIATE");
   try {
-    if (values.hasLineItems) assertInvoiceTimeEntries(userId, null, job?.id || parent?.job_id || null, values.lineItems);
     database.prepare(
       `INSERT INTO bizzibuddi_invoices (
         id, user_id, person_id, number, amount, status, issue_date, due_date,
@@ -1887,7 +1869,6 @@ function createInvoice(userId, payload, parentInvoiceId = null) {
     paymentActivity: [],
     lineItems: values.lineItems.map((item) => ({
       id: null, description: item.description, quantity: item.quantity,
-      ...(item.timeEntryId ? { timeEntryId: item.timeEntryId, sourceType: item.sourceType } : {}),
       rate: fromCents(item.rateCents), lineTotal: fromCents(item.lineTotalCents),
     })),
   });
@@ -1935,8 +1916,6 @@ function updateInvoice(userId, invoiceId, payload) {
       database.exec("ROLLBACK");
       return null;
     }
-
-    if (values.hasLineItems) assertInvoiceTimeEntries(userId, invoiceId, job?.id || null, values.lineItems);
 
     // Editing document content must not be blocked solely because the invoice
     // has been issued. Financial safeguards below still prevent reducing the
@@ -6985,6 +6964,8 @@ export async function handleBizziBuddiAuthRequest(request, response) {
             taxLabel: account.taxLabel,
             taxRate: account.taxRate,
             taxRegistrationNumber: account.taxRegistrationNumber,
+            accentColor: account.accentColor,
+            appearanceMode: account.appearanceMode,
             industries: Object.entries(BIZZI_BUDDI_INDUSTRY_TEMPLATES).map(([key, template]) => ({
               key, name: template.name, description: template.description,
             })),

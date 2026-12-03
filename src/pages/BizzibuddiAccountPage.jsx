@@ -5,7 +5,7 @@ import { bizzibuddiPlans, getBizzibuddiPlan, hasBizzibuddiFeature } from "../dat
 import { buildBizziBuddiIntelligence } from "../utils/bizzibuddiIntelligence";
 import BizziBuddiDemoWorkspace from "../components/bizzibuddi/BizziBuddiDemoWorkspace";
 
-const RED = "#2563EB";
+const RED = "var(--workspace-accent, #2563EB)";
 const CYAN = "#00B4DB";
 const BG = "#061A2B";
 const SURFACE = "#0F2D4A";
@@ -1115,7 +1115,7 @@ export default function BizzibuddiAccountPage() {
 
     <a className="bizzibuddi-skip-link" href="#bizzibuddi-account-content">Skip to workspace content</a>
 
-    <main className="bizzibuddi-account-page" style={pageStyle}>
+    <main className="bizzibuddi-account-page" style={{ ...pageStyle, "--workspace-accent": account?.accentColor || "#2563EB" }}>
       <div style={ambientGlow} />
       <div id="bizzibuddi-account-content" tabIndex="-1" style={shellStyle}>
         <header style={{ ...headerStyle, minHeight: 42, marginBottom: 0 }}>
@@ -4670,6 +4670,9 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
   const [logoBusy, setLogoBusy] = useState(false);
   const [logoError, setLogoError] = useState("");
   const [hasBusinessLogo, setHasBusinessLogo] = useState(false);
+  const [accentColor, setAccentColor] = useState(profile?.accentColor || "#2563EB");
+  const [appearanceMode, setAppearanceMode] = useState(profile?.appearanceMode || "dark");
+  const [appearanceSaving, setAppearanceSaving] = useState(false);
   const [newField, setNewField] = useState({ entityType: "person", name: "", fieldType: "text", unit: "", options: "" });
 
   useEffect(() => {
@@ -4680,6 +4683,8 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
     ]).then(([profileResult, fieldsResult]) => {
       if (!active) return;
       setProfile(profileResult.profile || null);
+      setAccentColor(profileResult.profile?.accentColor || "#2563EB");
+      setAppearanceMode(profileResult.profile?.appearanceMode || "dark");
       setFields(Array.isArray(fieldsResult.fields) ? fieldsResult.fields : []);
     }).catch((error) => {
       if (active) setMessage(error.message || "Business configuration could not be loaded.");
@@ -4749,6 +4754,24 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
       setLogoError(error.message || "The business logo could not be removed.");
     } finally {
       setLogoBusy(false);
+    }
+  }
+
+  async function saveAppearancePreferences() {
+    setAppearanceSaving(true);
+    setMessage("");
+    try {
+      const result = await bizzibuddiAuthRequest("/api/bizzibuddi/auth/business-profile", {
+        method: "PUT",
+        body: JSON.stringify({ business: account?.business || "", accentColor, appearanceMode }),
+      });
+      onAccountUpdate?.(result.account);
+      setProfile((current) => ({ ...(current || {}), accentColor, appearanceMode }));
+      setMessage("Brand and appearance preferences saved.");
+    } catch (error) {
+      setMessage(error.message || "Appearance preferences could not be saved.");
+    } finally {
+      setAppearanceSaving(false);
     }
   }
 
@@ -4894,6 +4917,21 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
     JSON.stringify(acceptedPaymentMethods) !== JSON.stringify(account?.acceptedPaymentMethods || ["Bank transfer"]) ||
     String(defaultHourlyRate).trim() !== String(account?.defaultHourlyRate ?? "");
 
+  function jumpToProfileSection(sectionId) {
+    const target = document.getElementById(sectionId);
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  const profileSectionLinks = [
+    ["account-profile-personal", "Personal details"],
+    ["account-profile-business", "Business details"],
+    ["account-profile-payment", "Payment details"],
+    ["account-profile-labour", "Production labour costing"],
+    ["account-profile-configuration", "Business configuration"],
+    ["account-profile-custom-fields", "Custom fields"],
+    ["account-profile-appearance", "Brand & appearance"],
+  ];
+
   return (
     <article id="account-business-setup" style={{ ...reportCard, marginTop: 22 }}>
       <div style={reportCardHeading}>
@@ -4904,8 +4942,39 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
         {currentTemplate && <span style={advancedBadge}>{currentTemplate.name}</span>}
       </div>
       <p style={copyStyle}>Keep your personal account details and business contact information up to date.</p>
+      <nav aria-label="Business profile sections" style={{ position: "sticky", top: 8, zIndex: 35, display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14, marginBottom: 6, padding: 10, border: "1px solid " + BORDER, borderRadius: 12, background: "rgba(15,23,42,.94)", backdropFilter: "blur(12px)" }}>
+        {profileSectionLinks.map(([sectionId, label]) => (
+          <button key={sectionId} type="button" onClick={() => jumpToProfileSection(sectionId)} style={{ ...secondaryButton, width: "auto", minHeight: 36, padding: "0 12px", fontSize: 12 }}>
+            {label}
+          </button>
+        ))}
+      </nav>
 
-      <div style={{ marginTop: 18, paddingBottom: 18, borderBottom: "1px solid " + BORDER }}>
+      <section id="account-profile-appearance" style={{ scrollMarginTop: 24, marginTop: 20, padding: 18, border: "1px solid " + BORDER, borderRadius: 14, background: "rgba(255,255,255,.025)" }}>
+        <small style={smallText}>BRAND & APPEARANCE</small>
+        <h3 style={{ margin: "8px 0", fontSize: 17 }}>Make BizziBuddi feel like your workspace</h3>
+        <p style={{ ...copyStyle, fontSize: 13 }}>Choose an accent colour and appearance preference. The preview shows your selection before saving it to your account.</p>
+        <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap", marginTop: 14 }}>
+          <label style={{ ...fieldStyle, marginTop: 0 }}>Accent colour
+            <input type="color" value={accentColor} onChange={(event) => setAccentColor(event.target.value)} disabled={appearanceSaving} aria-label="Accent colour" style={{ display: "block", width: 72, height: 42, marginTop: 8, padding: 3, border: "1px solid " + BORDER, borderRadius: 8, background: SURFACE }} />
+          </label>
+          <label style={{ ...fieldStyle, marginTop: 0 }}>Appearance
+            <select value={appearanceMode} onChange={(event) => setAppearanceMode(event.target.value)} disabled={appearanceSaving} style={{ ...inputStyle, minWidth: 150, marginTop: 8 }}>
+              <option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option>
+            </select>
+          </label>
+          <div aria-label="Appearance preview" style={{ flex: "1 1 220px", minWidth: 180, padding: 14, borderRadius: 10, border: "1px solid " + accentColor, background: appearanceMode === "light" ? "#F8FAFC" : "#0F172A", color: appearanceMode === "light" ? "#0F172A" : "#F8FAFC" }}>
+            <strong style={{ display: "block", fontSize: 13 }}>Your workspace preview</strong>
+            <span style={{ display: "inline-block", marginTop: 9, padding: "6px 10px", borderRadius: 7, background: accentColor, color: "#FFFFFF", fontSize: 12, fontWeight: 700 }}>Accent button</span>
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
+          <button type="button" onClick={saveAppearancePreferences} disabled={appearanceSaving} style={{ ...primaryButton, width: "auto", minHeight: 38, marginTop: 0, padding: "0 14px", fontSize: 13 }}>{appearanceSaving ? "Saving…" : "Save appearance"}</button>
+          <button type="button" onClick={() => { setAccentColor("#2563EB"); setAppearanceMode("dark"); }} disabled={appearanceSaving} style={{ ...secondaryButton, width: "auto", minHeight: 38, marginTop: 0, padding: "0 14px", fontSize: 13 }}>Reset preview</button>
+        </div>
+      </section>
+
+      <div id="account-profile-personal" style={{ scrollMarginTop: 24, marginTop: 18, paddingBottom: 18, borderBottom: "1px solid " + BORDER }}>
         <small style={smallText}>PERSONAL DETAILS</small>
         <label style={fieldStyle}>
           Your name
@@ -4922,7 +4991,7 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
         </label>
       </div>
 
-      <div style={{ marginTop: 18 }}>
+      <div id="account-profile-business" style={{ scrollMarginTop: 24, marginTop: 18 }}>
         <small style={smallText}>BUSINESS DETAILS</small>
         <label style={fieldStyle}>
           Business name
@@ -4993,7 +5062,7 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
           Website
           <input type="url" value={businessWebsite} onChange={(event) => setBusinessWebsite(event.target.value)} maxLength={300} autoComplete="url" placeholder="https://www.yourbusiness.com" disabled={saving} style={inputStyle} />
         </label>
-        <div style={{ marginTop: 18, padding: 14, border: "1px solid " + BORDER, borderRadius: 12, background: "rgba(255,255,255,.025)" }}>
+        <div id="account-profile-payment" style={{ scrollMarginTop: 24, marginTop: 18, padding: 14, border: "1px solid " + BORDER, borderRadius: 12, background: "rgba(255,255,255,.025)" }}>
           <small style={smallText}>PAYMENT DETAILS</small>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12, marginTop: 10 }}>
             <label style={fieldStyle}>Account name<input value={paymentBankAccountName} onChange={(event) => setPaymentBankAccountName(event.target.value)} maxLength={120} disabled={saving} style={inputStyle} /></label>
@@ -5010,7 +5079,7 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
           <label style={{ ...fieldStyle, marginTop: 12 }}>Payment instructions<textarea value={paymentInstructions} onChange={(event) => setPaymentInstructions(event.target.value)} maxLength={1000} rows={3} placeholder="Include a reference, preferred payment timing or other instructions." disabled={saving} style={{ ...inputStyle, minHeight: 82, resize: "vertical" }} /></label>
           <p style={{ ...smallText, margin: "5px 0 0" }}>These details are copied onto new quotes and invoices. Updating your profile won't change documents already created.</p>
         </div>
-        <div style={{ marginTop: 18, padding: 14, border: "1px solid " + BORDER, borderRadius: 12, background: "rgba(255,255,255,.025)" }}>
+        <div id="account-profile-labour" style={{ scrollMarginTop: 24, marginTop: 18, padding: 14, border: "1px solid " + BORDER, borderRadius: 12, background: "rgba(255,255,255,.025)" }}>
           <small style={smallText}>PRODUCTION LABOUR COSTING</small>
           <label style={fieldStyle}>
             Default labour rate (AUD per hour)
@@ -5036,7 +5105,7 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
         {message && <p role="status" aria-live="polite" style={{ margin: "10px 0 0", padding: "10px 12px", borderRadius: 8, color: /saved|updated/i.test(message) ? "#86efac" : "#fecaca", background: /saved|updated/i.test(message) ? "rgba(34,197,94,.10)" : "rgba(239,68,68,.10)", border: "1px solid " + (/saved|updated/i.test(message) ? "rgba(34,197,94,.28)" : "rgba(239,68,68,.28)") }}>{message}</p>}
       </div>
 
-      <div style={{ marginTop: 22, paddingTop: 18, borderTop: "1px solid " + BORDER }}>
+      <div id="account-profile-configuration" style={{ scrollMarginTop: 24, marginTop: 22, paddingTop: 18, borderTop: "1px solid " + BORDER }}>
         <small style={smallText}>BUSINESS CONFIGURATION</small>
         <label style={fieldStyle}>
           Business type
@@ -5061,7 +5130,7 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
           </div>
         )}
 
-        <div style={{ marginTop: 22, paddingTop: 18, borderTop: "1px solid " + BORDER }}>
+        <div id="account-profile-custom-fields" style={{ scrollMarginTop: 24, marginTop: 22, paddingTop: 18, borderTop: "1px solid " + BORDER }}>
           <small style={smallText}>CUSTOM FIELDS</small>
           <p style={{ ...copyStyle, marginTop: 8 }}>These fields belong to your business profile and can later be used on People, Jobs, Appointments and Invoices.</p>
           <div style={{ display: "grid", gap: 8, marginTop: 12 }}>
@@ -14756,6 +14825,13 @@ const workspaceSubnav = {
   ],
   account: [
     ["account", "Business profile", "account", "account-details"],
+    ["account-personal", "Personal details", "account", "account-profile-personal"],
+    ["account-business", "Business details", "account", "account-profile-business"],
+    ["account-payment", "Payment details", "account", "account-profile-payment"],
+    ["account-labour", "Production labour", "account", "account-profile-labour"],
+    ["account-configuration", "Business configuration", "account", "account-profile-configuration"],
+    ["account-custom-fields", "Custom fields", "account", "account-profile-custom-fields"],
+    ["account-appearance", "Brand & appearance", "account", "account-profile-appearance"],
     ["membership", "Membership", "membership", "account-membership"],
     ["plans", "Plans & upgrades", "membership", "plans-membership"],
     ["logout", "Log out", "logout"],
