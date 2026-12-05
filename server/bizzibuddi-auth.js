@@ -5033,36 +5033,26 @@ async function resetBizziBuddiBusinessData(userId) {
 
   await sqliteBackup(db, backupPath);
 
-  // Preserve production task templates and custom-field definitions.
-  // Delete dependent records before their parent records.
   const tables = [
     "bizzibuddi_production_time_entries",
     "bizzibuddi_production",
-    "bizzibuddi_job_payments",
-    "bizzibuddi_job_photos",
-    "bizzibuddi_invoice_line_items",
+    "bizzibuddi_production_task_templates",
     "bizzibuddi_payments",
     "bizzibuddi_invoices",
-    "bizzibuddi_quotes",
-    "bizzibuddi_document_profile_history",
     "bizzibuddi_expenses",
     "bizzibuddi_calendar",
     "bizzibuddi_measurements",
     "bizzibuddi_automation_events",
-    "bizzibuddi_custom_field_values",
     "bizzibuddi_jobs",
+    "bizzibuddi_custom_field_values",
+    "bizzibuddi_custom_field_definitions",
     "bizzibuddi_people",
   ];
 
-  const jobPhotoFiles = db
-    .prepare(
-      `SELECT job_id, storage_name
-       FROM bizzibuddi_job_photos
-       WHERE user_id = ?`
-    )
-    .all(userId);
-
   const deleted = {};
+  const jobPhotoFiles = db.prepare(
+    "SELECT job_id, storage_name FROM bizzibuddi_job_photos WHERE user_id = ?"
+  ).all(userId);
 
   db.exec("BEGIN IMMEDIATE");
 
@@ -5072,7 +5062,10 @@ async function resetBizziBuddiBusinessData(userId) {
         .prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE user_id = ?`)
         .get(userId)?.count || 0;
 
-      db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(userId);
+      db
+        .prepare(`DELETE FROM ${table} WHERE user_id = ?`)
+        .run(userId);
+
       deleted[table] = Number(count);
     }
 
@@ -5082,16 +5075,8 @@ async function resetBizziBuddiBusinessData(userId) {
     throw error;
   }
 
-  // Remove the physical photo files after the database transaction commits.
-  // Missing files are harmless; the database records have already been cleared.
   for (const photo of jobPhotoFiles) {
-    try {
-      unlinkSync(
-        jobPhotoFilePath(userId, photo.job_id, photo.storage_name)
-      );
-    } catch {
-      // Ignore missing or already-removed files.
-    }
+    try { unlinkSync(jobPhotoFilePath(userId, photo.job_id, photo.storage_name)); } catch {}
   }
 
   return {
