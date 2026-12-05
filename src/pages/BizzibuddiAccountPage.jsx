@@ -377,6 +377,61 @@ export default function BizzibuddiAccountPage() {
     );
   }
 
+    async function reloadAccountAfterReset(nextAccount) {
+    const [
+      peopleResult,
+      jobsResult,
+      calendarResult,
+      invoicesResult,
+      jobPaymentsResult,
+      automationResult,
+      productionResult,
+      productionTemplatesResult,
+      productionTimeResult,
+    ] = await Promise.all([
+      bizzibuddiAuthRequest("/api/bizzibuddi/auth/people"),
+      bizzibuddiAuthRequest("/api/bizzibuddi/auth/jobs"),
+      bizzibuddiAuthRequest("/api/bizzibuddi/auth/calendar"),
+      bizzibuddiAuthRequest("/api/bizzibuddi/auth/invoices"),
+      bizzibuddiAuthRequest("/api/bizzibuddi/auth/job-payments"),
+      bizzibuddiAuthRequest("/api/bizzibuddi/auth/automation"),
+      bizzibuddiAuthRequest("/api/bizzibuddi/auth/production"),
+      bizzibuddiAuthRequest("/api/bizzibuddi/auth/production/templates"),
+      bizzibuddiAuthRequest("/api/bizzibuddi/auth/production/time"),
+    ]);
+
+    const validResponses =
+      Array.isArray(peopleResult.people) &&
+      Array.isArray(jobsResult.jobs) &&
+      Array.isArray(calendarResult.calendar) &&
+      Array.isArray(invoicesResult.invoices) &&
+      Array.isArray(jobPaymentsResult.payments) &&
+      Array.isArray(automationResult.events) &&
+      Array.isArray(productionResult.records) &&
+      Array.isArray(productionTemplatesResult.templates) &&
+      Array.isArray(productionTimeResult.entries);
+
+    if (!validResponses) {
+      throw new Error("The reset completed, but the refreshed business data was incomplete.");
+    }
+
+    const refreshedProductionRecords = await loadProductionRecords(
+      nextAccount.id,
+      productionResult.records
+    );
+
+    setAccount(nextAccount);
+    setPeople(peopleResult.people);
+    setJobs(jobsResult.jobs);
+    setAppointments(calendarResult.calendar);
+    setInvoices(invoicesResult.invoices);
+    setJobPayments(jobPaymentsResult.payments);
+    setAutomationEvents(automationResult.events);
+    setProductionRecords(refreshedProductionRecords);
+    setProductionTemplates(productionTemplatesResult.templates);
+    setProductionTimeEntries(productionTimeResult.entries);
+  }
+
   async function refreshAccountAutomationEvents() {
     try {
       const result = await bizzibuddiAuthRequest("/api/bizzibuddi/auth/automation");
@@ -1011,7 +1066,7 @@ export default function BizzibuddiAccountPage() {
     });
 
     localStorage.removeItem(storageKey("productionRecords", account.id));
-    await applyAccount(account);
+    await reloadAccountAfterReset(account);
     setMessage("Business data cleared. Your BizziBuddi account is ready for a fresh start.");
     setView("dashboard");
   }
@@ -5226,13 +5281,15 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
           <div style={{ ...cardStyle(560), width: "100%", maxHeight: "90vh", overflowY: "auto" }}>
             <p style={eyebrowStyle}>START FRESH</p>
             <h2 id="bizzibuddi-reset-title" style={sectionHeading}>Clear this business data?</h2>
-            <p style={copyStyle}>
-              This permanently removes the business data stored for this BizziBuddi account:
-              people, jobs, calendar, finance, expenses, production, production templates,
-              time entries, measurements and automation history.
+                        <p style={copyStyle}>
+              This permanently removes operational business data for this BizziBuddi account:
+              people, jobs, calendar entries, invoices, quotes, payments, expenses, production
+              records and time entries, measurements, automation history, custom-field values,
+              document profile history, job photos and their stored image files.
             </p>
             <p style={copyStyle}>
-              Your account, login, membership and business identity are kept. A full database
+              Your account, login, membership, business identity and settings are kept, along
+              with production task templates and custom-field definitions. A full database
               safety backup is created before anything is deleted.
             </p>
             <div style={{ marginTop: 20 }}>
