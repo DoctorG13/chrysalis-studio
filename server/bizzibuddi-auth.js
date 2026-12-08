@@ -104,7 +104,7 @@ function readCookie(request, name) {
   return "";
 }
 
-function getSessionUser(request) {
+export function getSessionUser(request) {
   const token = readCookie(request, COOKIE_NAME);
   if (!token) return null;
 
