@@ -7,6 +7,7 @@ import { repairAndEnforceJobReferences } from "./job-reference.js";
 import {
   handleBizziBuddiAuthRequest,
   clearExpiredBizziBuddiAuthState,
+  getSessionUser,
 } from "./bizzibuddi-auth.js";
 
 import {
@@ -541,6 +542,42 @@ function createGateway() {
         { ok: true },
         { "Set-Cookie": createLogoutCookie() }
       );
+      return;
+    }
+
+    // Allow BizziBuddi-authenticated users to manage database backups.
+    // All other API routes continue to require the legacy production session.
+    const isBackupRequest =
+      (request.method === "POST" &&
+        url.pathname === "/api/database/backup") ||
+      (request.method === "GET" &&
+        url.pathname === "/api/database/backups") ||
+      ((request.method === "PUT" || request.method === "DELETE") &&
+        url.pathname.startsWith("/api/database/backups/"));
+
+    if (isBackupRequest) {
+      const bizziBuddiUser = getSessionUser(request);
+
+      if (!bizziBuddiUser) {
+        sendJson(response, 401, {
+          ok: false,
+          error: "Authentication required.",
+        });
+        return;
+      }
+
+      if (
+        isStateChangingMethod(request.method) &&
+        !isSameOrigin(request)
+      ) {
+        sendJson(response, 403, {
+          ok: false,
+          error: "Cross-origin requests are not permitted.",
+        });
+        return;
+      }
+
+      proxyApi(request, response);
       return;
     }
 
