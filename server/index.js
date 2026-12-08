@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { DatabaseSync, backup as sqliteBackup } from "node:sqlite";
@@ -1038,7 +1038,35 @@ function checksumForMigration(migration) {
     .digest("hex");
 }
 
-async function backupDatabase(database, reason = "manual", name = "") {
+function photoBackupPath(databaseBackupPath) {
+  return join(BACKUP_DIR, `${basename(databaseBackupPath, ".db")}.job-photos`);
+}
+
+function backupJobPhotos(databaseBackupPath) {
+  const source = join(DATA_DIR, "job-photos");
+  const destination = photoBackupPath(databaseBackupPath);
+
+  rmSync(destination, { recursive: true, force: true });
+
+  if (existsSync(source)) {
+    cpSync(source, destination, { recursive: true, force: true });
+  } else {
+    mkdirSync(destination, { recursive: true });
+  }
+}
+
+function restoreJobPhotos(databaseBackupPath) {
+  const source = photoBackupPath(databaseBackupPath);
+  if (!existsSync(source)) return false;
+
+  const destination = join(DATA_DIR, "job-photos");
+  rmSync(destination, { recursive: true, force: true });
+  mkdirSync(DATA_DIR, { recursive: true });
+  cpSync(source, destination, { recursive: true, force: true });
+  return true;
+}
+
+async function backupDatabase(database, reason = "manual", name = "", backupType = "manual") {
   ensureDataDirectories();
 
   if (!existsSync(DB_PATH)) return null;
@@ -1054,6 +1082,7 @@ async function backupDatabase(database, reason = "manual", name = "") {
   );
 
   await sqliteBackup(database, destination);
+  backupJobPhotos(destination);
 
   const metadata = readBackupMetadata();
   const versions = Object.values(metadata)
@@ -1075,6 +1104,7 @@ async function backupDatabase(database, reason = "manual", name = "") {
     ...(metadata[basename(destination)] || {}),
     version: nextVersion,
     ...(cleanedName ? { name: cleanedName } : {}),
+    backupType,
   };
   writeBackupMetadata(metadata);
 
@@ -1131,6 +1161,7 @@ function getBackupHistory() {
         modifiedAt: stats.mtime.toISOString(),
         size: stats.size,
         name: typeof saved.name === "string" ? saved.name : "",
+        backupType: saved.backupType === "safety" ? "safety" : "manual",
         versionNumber: Number.isInteger(Number(saved.version))
           ? Number(saved.version)
           : null,
@@ -1215,6 +1246,7 @@ function deleteBackup(id) {
   const backupPath = getBackupById(filename);
 
   unlinkSync(backupPath);
+  rmSync(photoBackupPath(backupPath), { recursive: true, force: true });
 
   const metadata = readBackupMetadata();
   delete metadata[filename];
@@ -1886,17 +1918,26 @@ function createApiServer(database) {
         if (!selectedBackup) {
           throw new Error("That backup version could not be found.");
         }
-
+        if (!existsSync(photoBackupPath(backupPath))) {
+          throw new Error(
+            "This backup has no job-photo archive and cannot be restored safely. The current workspace has not been changed."
+          );
+        }
+        const safetyBackupName = `Safety backup — before restoring “${selectedBackup.name || selectedBackup.label}”`;
         await backupDatabase(
           database,
-          `before-restore-${selectedBackup.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`
+          `before-restore-${selectedBackup.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+          safetyBackupName,
+          "safety"
         );
 
         restoreDatabase(database, backupPath);
+        const photosRestored = restoreJobPhotos(backupPath);
 
         sendJson(response, 200, {
           ok: true,
           restored: selectedBackup,
+          photosRestored,
           settings: getSettings(database),
         });
         return;

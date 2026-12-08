@@ -112,6 +112,7 @@ export default function BizzibuddiAccountPage() {
   const [workspaceNavSection, setWorkspaceNavSection] = useState(initialWorkspaceNavSection);
   const [workspaceFlyoutSection, setWorkspaceFlyoutSection] = useState("");
   const [workspaceFlyoutTop, setWorkspaceFlyoutTop] = useState(0);
+  const workspaceFlyoutCloseTimer = useRef(null);
   const previousWorkspaceNavSection = useRef(initialWorkspaceNavSection);
   const workspaceNavOrder = ["today", "people", "work", "calendar", "finance", "insights", "assist", "account"];
   const workspaceSubnavDirection =
@@ -508,6 +509,10 @@ export default function BizzibuddiAccountPage() {
   }
 
   function openWorkspaceFlyoutOnHover(section, event) {
+    if (workspaceFlyoutCloseTimer.current) {
+      window.clearTimeout(workspaceFlyoutCloseTimer.current);
+      workspaceFlyoutCloseTimer.current = null;
+    }
     if (typeof window !== "undefined" && window.matchMedia("(min-width: 761px)").matches) {
       const trigger = event?.currentTarget;
       const nav = trigger?.closest(".bizzibuddi-workspace-sticky-nav");
@@ -529,7 +534,11 @@ export default function BizzibuddiAccountPage() {
 
   function closeWorkspaceFlyoutOnPointerLeave() {
     if (typeof window !== "undefined" && window.matchMedia("(min-width: 761px)").matches) {
-      setWorkspaceFlyoutSection("");
+      if (workspaceFlyoutCloseTimer.current) window.clearTimeout(workspaceFlyoutCloseTimer.current);
+      workspaceFlyoutCloseTimer.current = window.setTimeout(() => {
+        setWorkspaceFlyoutSection("");
+        workspaceFlyoutCloseTimer.current = null;
+      }, 350);
     }
   }
 
@@ -1221,19 +1230,31 @@ export default function BizzibuddiAccountPage() {
                   key={workspaceFlyoutSection}
                   className={`bizzibuddi-workspace-subnav is-${workspaceSubnavDirection}`}
                   aria-label={workspaceFlyoutSection + " submenu"}
-                  style={{ ...workspaceSubnavTray, top: workspaceFlyoutTop }}
+                  style={{ ...workspaceSubnavTray, width: "min(650px, calc(100vw - 230px))", maxWidth: "min(650px, calc(100vw - 230px))", maxHeight: "calc(100vh - 32px)", overflowY: "auto", overflowX: "hidden", top: workspaceFlyoutSection === "account" ? 0 : workspaceFlyoutTop }}
                 >
                   <div style={workspaceSubnavItems(workspaceFlyoutSection)}>
-                    {(getWorkspaceSubnav(account)[workspaceFlyoutSection] || []).map((item) => (
-                      <button
-                        key={item[0]}
-                        type="button"
-                        onClick={() => navigateWorkspaceSubitem(workspaceFlyoutSection, item)}
-                        style={workspaceSubnavTab(workspaceNavItem === item[0], workspaceFlyoutSection, item[0])}
-                        title={item[1]}
-                      >
-                        {item[1]}
-                      </button>
+                    {workspaceFlyoutSection === "account" ? (() => {
+                      const accountItems = getWorkspaceSubnav(account).account || [];
+                      const groups = [
+                        ["PROFILE", ["account", "account-personal", "account-business"]],
+                        ["BUSINESS SETUP", ["account-payment", "account-labour", "account-configuration"]],
+                        ["CUSTOMISE", ["account-custom-fields", "account-appearance"]],
+                        ["DATA & SAFETY", ["account-backups", "account-start-fresh"]],
+                        ["ACCOUNT", ["membership", "plans", "logout"]],
+                      ];
+                      return <div style={{ display: "grid", gridColumn: "1 / -1", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", alignItems: "start", gap: 8, width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box", paddingBottom: 3 }}>
+                        {groups.map(([heading, keys]) => {
+                          const items = keys.map((key) => accountItems.find((item) => item[0] === key)).filter(Boolean);
+                          return <section key={heading} style={{ display: "grid", gap: 5, minWidth: 0 }}>
+                            <div style={{ border: "1px solid rgba(0,180,219,.28)", borderRadius: 8, padding: "9px 10px", color: TEXT, background: "rgba(255,255,255,.04)", fontSize: 10, fontWeight: 800, whiteSpace: "normal" }}>{heading}</div>
+                            <div style={{ display: "grid", gap: 5, padding: "0 0 2px 8px", minWidth: 0 }}>
+                              {items.map((item) => <button key={item[0]} type="button" onClick={() => navigateWorkspaceSubitem(workspaceFlyoutSection, item)} style={{ ...workspaceSubnavTab(workspaceNavItem === item[0], workspaceFlyoutSection, item[0]), minHeight: 34, padding: "8px 10px", fontSize: 11, textAlign: "left" }}>{item[1]}</button>)}
+                            </div>
+                          </section>;
+                        })}
+                      </div>;
+                    })() : (getWorkspaceSubnav(account)[workspaceFlyoutSection] || []).map((item) => (
+                      <button key={item[0]} type="button" onClick={() => navigateWorkspaceSubitem(workspaceFlyoutSection, item)} style={{ ...workspaceSubnavTab(workspaceNavItem === item[0], workspaceFlyoutSection, item[0]), minHeight: 42, padding: "10px 12px", fontSize: 11, textAlign: "left", width: "100%" }} title={item[1]}>{item[1]}</button>
                     ))}
                   </div>
                 </div>
@@ -1333,7 +1354,7 @@ export default function BizzibuddiAccountPage() {
           />
         )}
         {view === "plans" && <PlansPanel onSelectPlan={selectPlan} />}
-        {view === "account" && <BusinessProfilePanel account={account} onBack={() => selectView("dashboard")} onResetBusiness={resetBusinessData} onAccountUpdate={setAccount} onLogoChange={() => setBusinessLogoVersion((version) => version + 1)} onBusinessDetailsChanged={() => setBusinessRefreshDialogOpen(true)} logoVersion={businessLogoVersion} />}
+        {view === "account" && <BusinessProfilePanel account={account} onBack={() => selectView("dashboard")} onResetBusiness={resetBusinessData} onAccountUpdate={setAccount} onLogoChange={() => setBusinessLogoVersion((version) => version + 1)} onBusinessDetailsChanged={() => setBusinessRefreshDialogOpen(true)} onMembership={() => selectView("membership")} onPlans={() => selectView("plans")} onLogout={handleLogout} logoVersion={businessLogoVersion} />}
         {businessRefreshDialogOpen && (
           <BusinessDocumentRefreshDialog
             busy={businessRefreshBusy}
@@ -2154,7 +2175,7 @@ export default function BizzibuddiAccountPage() {
                 display: block;
                 width: 224px;
                 max-width: min(224px, calc(100vw - 250px));
-                max-height: calc(100vh - 24px);
+                max-height: calc(100vh - 32px);
                 min-height: 0;
                 margin: 0;
                 padding: 12px;
@@ -4922,14 +4943,12 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
     target?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  const profileSectionLinks = [
-    ["account-profile-personal", "Personal details"],
-    ["account-profile-business", "Business details"],
-    ["account-profile-payment", "Payment details"],
-    ["account-profile-labour", "Production labour costing"],
-    ["account-profile-configuration", "Business configuration"],
-    ["account-profile-custom-fields", "Custom fields"],
-    ["account-profile-appearance", "Brand & appearance"],
+  const profileSectionGroups = [
+    ["PROFILE", [["account-business-setup", "Business profile"], ["account-profile-personal", "Personal details"], ["account-profile-business", "Business details"]]],
+    ["BUSINESS SETUP", [["account-profile-payment", "Payment details"], ["account-profile-labour", "Production labour"], ["account-profile-configuration", "Business configuration"]]],
+    ["CUSTOMISE", [["account-profile-custom-fields", "Custom fields"], ["account-profile-appearance", "Brand & appearance"]]],
+    ["DATA & SAFETY", [["settings-backups", "Backups & restore"], ["settings-data", "Start fresh"]]],
+    ["ACCOUNT", [["account-membership", "Membership"], ["plans-membership", "Plans & upgrades"], ["__logout__", "Log out"]]],
   ];
 
   return (
@@ -4942,11 +4961,19 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
         {currentTemplate && <span style={advancedBadge}>{currentTemplate.name}</span>}
       </div>
       <p style={copyStyle}>Keep your personal account details and business contact information up to date.</p>
-      <nav aria-label="Business profile sections" style={{ position: "sticky", top: 8, zIndex: 35, display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14, marginBottom: 6, padding: 10, border: "1px solid " + BORDER, borderRadius: 12, background: "rgba(15,23,42,.94)", backdropFilter: "blur(12px)" }}>
-        {profileSectionLinks.map(([sectionId, label]) => (
-          <button key={sectionId} type="button" onClick={() => jumpToProfileSection(sectionId)} style={{ ...secondaryButton, width: "auto", minHeight: 36, padding: "0 12px", fontSize: 12 }}>
-            {label}
-          </button>
+      <nav aria-label="Business profile sections" style={{ position: "sticky", top: 8, zIndex: 35, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(112px, 1fr))", alignItems: "start", gap: 7, marginTop: 14, marginBottom: 6, padding: 9, border: "1px solid " + BORDER, borderRadius: 12, background: "rgba(15,23,42,.96)", backdropFilter: "blur(12px)" }}>
+        {profileSectionGroups.map(([heading, links]) => (
+          <details key={heading} onMouseEnter={(event) => { const details = event.currentTarget; if (details.dataset.closeTimer) { window.clearTimeout(Number(details.dataset.closeTimer)); delete details.dataset.closeTimer; } details.parentElement?.querySelectorAll(":scope > details").forEach((sibling) => { if (sibling !== details) sibling.open = false; }); details.open = true; }} onMouseLeave={(event) => { const details = event.currentTarget; if (details.dataset.closeTimer) window.clearTimeout(Number(details.dataset.closeTimer)); details.dataset.closeTimer = String(window.setTimeout(() => { if (!details.matches(":hover")) details.open = false; delete details.dataset.closeTimer; }, 500)); }} onFocus={(event) => { event.currentTarget.open = true; }} style={{ position: "relative", minWidth: 0 }}>
+            <summary onClick={(event) => event.preventDefault()} style={{ listStyle: "none", cursor: "default", border: "1px solid " + BORDER, borderRadius: 8, padding: "9px 10px", color: TEXT, background: "rgba(255,255,255,.04)", fontSize: 10, fontWeight: 800, whiteSpace: "normal" }}>{heading} ▾</summary>
+            <div style={{ position: "absolute", zIndex: 90, top: "100%", left: 0, width: "max-content", minWidth: 190, maxWidth: "min(300px, calc(100vw - 36px))", display: "grid", gap: 5, padding: 8, border: "1px solid " + BORDER, borderRadius: 10, background: "#071D30", boxShadow: "0 12px 28px rgba(0,0,0,.35)" }}>
+              {links.map(([sectionId, label]) => <button key={sectionId + label} type="button" onClick={() => {
+                if (sectionId === "__logout__") { onLogout?.(); return; }
+                if (sectionId === "plans-membership") { onPlans?.(); return; }
+                if (sectionId === "account-membership") { onMembership?.(); return; }
+                jumpToProfileSection(sectionId);
+              }} style={{ ...secondaryButton, width: "100%", minHeight: 34, marginTop: 0, padding: "7px 10px", fontSize: 11, textAlign: "left" }}>{label}</button>)}
+            </div>
+          </details>
         ))}
       </nav>
 
@@ -5160,11 +5187,184 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
   );
 }
 
-function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdate, onLogoChange, onBusinessDetailsChanged, logoVersion }) {
+function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdate, onLogoChange, onBusinessDetailsChanged, onMembership, onPlans, onLogout, logoVersion }) {
   const [resetOpen, setResetOpen] = useState(false);
   const [confirmation, setConfirmation] = useState("");
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState("");
+  const [backups, setBackups] = useState([]);
+  const [showAllBackups, setShowAllBackups] = useState(false);
+  const [backupLoading, setBackupLoading] = useState(false);
+  const [backupActionId, setBackupActionId] = useState("");
+  const [editingBackupId, setEditingBackupId] = useState("");
+  const [editingBackupName, setEditingBackupName] = useState("");
+  const [backupMessage, setBackupMessage] = useState("");
+  const [backupError, setBackupError] = useState("");
+  const [backupNameDialogOpen, setBackupNameDialogOpen] = useState(false);
+  const [backupNameDraft, setBackupNameDraft] = useState("");
+  const [backupDeleteDialog, setBackupDeleteDialog] = useState(null);
+  const [backupRestoreDialog, setBackupRestoreDialog] = useState(null);
+
+  async function loadBackups() {
+    setBackupLoading(true);
+    setBackupError("");
+    try {
+      const response = await fetch("/api/database/backups", {
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload?.error || `Unable to load backups (${response.status})`);
+      setBackups(Array.isArray(payload?.backups) ? payload.backups : []);
+    } catch (error) {
+      setBackupError(error instanceof Error ? error.message : "Unable to load backups.");
+    } finally {
+      setBackupLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadBackups();
+  }, []);
+
+  function createBackup() {
+    if (backupLoading || backupActionId) return;
+    const date = new Date().toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
+    const identity = String(account?.business || "").trim() || String(account?.name || "").trim() || "My Backup";
+    setBackupNameDraft(`${identity} – ${date}`);
+    setBackupError("");
+    setBackupMessage("");
+    setBackupNameDialogOpen(true);
+  }
+
+  async function submitCreateBackup() {
+    if (backupLoading || backupActionId) return;
+    const name = backupNameDraft.trim();
+    if (name.length > 80) {
+      setBackupError("Backup name must be 80 characters or fewer.");
+      return;
+    }
+    setBackupLoading(true);
+    setBackupError("");
+    setBackupMessage("");
+    try {
+      const response = await fetch("/api/database/backup", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload?.error || `Backup failed (${response.status})`);
+      setBackups(Array.isArray(payload?.backups) ? payload.backups : []);
+      setBackupMessage("Backup created successfully.");
+      setBackupNameDialogOpen(false);
+    } catch (error) {
+      setBackupError(error instanceof Error ? error.message : "Unable to create backup.");
+    } finally {
+      setBackupLoading(false);
+    }
+  }
+
+  function restoreBackup(backup) {
+    if (backupLoading || backupActionId) return;
+    setBackupError("");
+    setBackupMessage("");
+    setBackupRestoreDialog(backup);
+  }
+
+  async function confirmRestoreBackup() {
+    const backup = backupRestoreDialog;
+    if (!backup || backupLoading || backupActionId) return;
+    setBackupActionId(backup.id);
+    setBackupError("");
+    setBackupMessage("");
+    try {
+      const response = await fetch(`/api/database/restore/${encodeURIComponent(backup.id)}`, {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload?.error || `Restore failed (${response.status})`);
+      setBackupRestoreDialog(null);
+      await loadBackups();
+      setBackupMessage(payload?.photosRestored === false
+        ? "Backup restored. No job photos were restored from this backup."
+        : "Backup and available job photos restored successfully.");
+      window.location.reload();
+    } catch (error) {
+      setBackupError(error instanceof Error ? error.message : "Unable to restore backup.");
+    } finally {
+      setBackupActionId("");
+    }
+  }
+
+  function beginBackupRename(backup) {
+    if (backupLoading || backupActionId) return;
+    setEditingBackupId(backup.id);
+    setEditingBackupName(backup.name || backup.label || "");
+    setBackupError("");
+    setBackupMessage("");
+  }
+
+  async function saveBackupName(backup) {
+    if (backupLoading || backupActionId) return;
+    if (editingBackupName.trim().length > 80) {
+      setBackupError("Backup name must be 80 characters or fewer.");
+      return;
+    }
+    setBackupActionId(backup.id);
+    setBackupError("");
+    setBackupMessage("");
+    try {
+      const response = await fetch(`/api/database/backups/${encodeURIComponent(backup.id)}`, {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: editingBackupName.trim() }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload?.error || `Unable to rename backup (${response.status})`);
+      setBackups(Array.isArray(payload?.backups) ? payload.backups : backups);
+      setEditingBackupId("");
+      setEditingBackupName("");
+      setBackupMessage("Backup name updated.");
+    } catch (error) {
+      setBackupError(error instanceof Error ? error.message : "Unable to rename backup.");
+    } finally {
+      setBackupActionId("");
+    }
+  }
+
+  function deleteBackup(backup) {
+    if (backupLoading || backupActionId) return;
+    setBackupError("");
+    setBackupMessage("");
+    setBackupDeleteDialog(backup);
+  }
+
+  async function confirmDeleteBackup() {
+    const backup = backupDeleteDialog;
+    if (!backup || backupLoading || backupActionId) return;
+    setBackupActionId(backup.id);
+    setBackupError("");
+    setBackupMessage("");
+    try {
+      const response = await fetch(`/api/database/backups/${encodeURIComponent(backup.id)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload?.error || `Delete failed (${response.status})`);
+      setBackups(Array.isArray(payload?.backups) ? payload.backups : []);
+      setBackupMessage("Backup deleted.");
+      setBackupDeleteDialog(null);
+    } catch (error) {
+      setBackupError(error instanceof Error ? error.message : "Unable to delete backup.");
+    } finally {
+      setBackupActionId("");
+    }
+  }
 
   async function handleReset() {
     if (confirmation.trim() !== "START FRESH") return;
@@ -5188,10 +5388,49 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
       <button type="button" onClick={onBack} style={textButton}>← Back to business</button>
       <div style={{ marginTop: 22 }}>
         <p style={eyebrowStyle}>SETTINGS / BUSINESS PROFILE</p>
-        <h2 style={sectionHeading}>Business profile.</h2>
-        <p style={copyStyle}>Manage your personal details, business contact information, industry, terminology and custom fields.</p>
+        <h2 style={sectionHeading}>Settings.</h2>
+        <p style={copyStyle}>Manage your profile, business setup, customisation, and data safety.</p>
       </div>
       <BusinessSetupPanel account={account} onAccountUpdate={onAccountUpdate} onLogoChange={onLogoChange} onBusinessDetailsChanged={onBusinessDetailsChanged} logoVersion={logoVersion} />
+      <article id="settings-backups" style={{ ...reportCard, marginTop: 22 }}>
+        <div style={reportCardHeading}>
+          <div>
+            <small style={smallText}>DATA SAFETY</small>
+            <strong style={{ display: "block", marginTop: 5, fontSize: 18 }}>Backups & restore</strong>
+          </div>
+          <button type="button" onClick={createBackup} disabled={backupLoading || Boolean(backupActionId)} style={{ ...primaryButton, width: "auto" }}>
+            {backupLoading ? "Working…" : "Create backup"}
+          </button>
+        </div>
+        <p style={{ ...copyStyle, marginTop: 12 }}>Create a saved version of your business database, or restore a previous version. Restoring replaces the current workspace; a safety backup is made first.</p>
+        {backupMessage && <p role="status" style={{ ...copyStyle, color: "#6EE7B7", marginTop: 12 }}>{backupMessage}</p>}
+        {backupError && <p role="alert" style={{ ...copyStyle, color: "#FCA5A5", marginTop: 12 }}>{backupError}</p>}
+        <div style={{ display: "grid", gap: 6, marginTop: 12 }}>
+          {backupLoading && backups.length === 0 ? <p style={copyStyle}>Loading backups…</p> : backups.length === 0 ? <p style={copyStyle}>No saved backups yet.</p> : (showAllBackups ? backups : backups.slice(0, 4)).map((backup) => (
+            <div key={backup.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", padding: "8px 10px", border: `1px solid ${BORDER}`, borderRadius: 8, background: "rgba(255,255,255,.02)" }}>
+              <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+                {editingBackupId === backup.id ? (
+                  <input aria-label="Backup name" autoFocus value={editingBackupName} maxLength={80} onChange={(event) => setEditingBackupName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") saveBackupName(backup); if (event.key === "Escape") { setEditingBackupId(""); setEditingBackupName(""); } }} style={{ ...inputStyle, minHeight: 34, marginTop: 0, padding: "0 9px", fontSize: 13 }} />
+                ) : <strong style={{ display: "block", fontSize: 13, overflowWrap: "anywhere" }}>{backup.name || backup.label || backup.version || backup.id}</strong>}
+                {backup.backupType === "safety" && <span style={{ display: "inline-block", marginTop: 4, padding: "2px 7px", borderRadius: 999, border: "1px solid rgba(251,191,36,.35)", color: "#FCD34D", fontSize: 10, fontWeight: 700 }}>SAFETY BACKUP</span>}
+                <small style={{ display: "block", ...smallText, fontSize: 11, marginTop: 3 }}>{backup.createdAt ? new Date(backup.createdAt).toLocaleString() : backup.id}</small>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                {editingBackupId === backup.id ? <>
+                  <button type="button" onClick={() => saveBackupName(backup)} disabled={Boolean(backupActionId)} style={{ ...secondaryButton, width: "auto", minHeight: 30, marginTop: 0, padding: "0 10px", fontSize: 12 }}>Save</button>
+                  <button type="button" onClick={() => { setEditingBackupId(""); setEditingBackupName(""); }} disabled={Boolean(backupActionId)} style={{ ...textButton, fontSize: 12 }}>Cancel</button>
+                </> : <>
+                  <button type="button" onClick={() => restoreBackup(backup)} disabled={backupLoading || Boolean(backupActionId)} style={{ ...secondaryButton, width: "auto", minHeight: 30, marginTop: 0, padding: "0 10px", fontSize: 12 }}>{backupActionId === backup.id ? "Working…" : "Restore"}</button>
+                  <button type="button" onClick={() => beginBackupRename(backup)} disabled={backupLoading || Boolean(backupActionId)} style={{ ...textButton, fontSize: 12 }}>Edit name</button>
+                  <button type="button" onClick={() => deleteBackup(backup)} disabled={backupLoading || Boolean(backupActionId)} style={{ ...textButton, color: "#FCA5A5", fontSize: 12 }}>Delete</button>
+                </>}
+              </div>
+            </div>
+          ))}
+        </div>
+        {backups.length > 4 && <button type="button" onClick={() => setShowAllBackups((current) => !current)} style={{ ...secondaryButton, width: "auto", minHeight: 32, marginTop: 10, padding: "0 12px", fontSize: 12 }}>{showAllBackups ? "Show fewer backups" : `Show all ${backups.length} backups`}</button>}
+        <button type="button" onClick={loadBackups} disabled={backupLoading || Boolean(backupActionId)} style={{ ...textButton, marginTop: 8 }}>Refresh backup list</button>
+      </article>
       <article id="settings-data" style={{ ...reportCard, marginTop: 22, borderColor: "rgba(220,38,38,.38)" }}>
         <div style={reportCardHeading}>
           <div>
@@ -5207,6 +5446,79 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
           Start fresh →
         </button>
       </article>
+      {backupNameDialogOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bizzibuddi-backup-name-title"
+          style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(2, 8, 23, .78)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}
+        >
+          <div style={{ ...cardStyle(560), width: "100%", maxHeight: "90vh", overflowY: "auto" }}>
+            <p style={eyebrowStyle}>DATA SAFETY</p>
+            <h2 id="bizzibuddi-backup-name-title" style={sectionHeading}>Name this backup</h2>
+            <p style={copyStyle}>The suggested name uses your business name, then your profile name, with today’s date. You can change it before creating the backup.</p>
+            <label style={{ ...smallText, display: "block", marginTop: 18, marginBottom: 8 }} htmlFor="bizzibuddi-backup-name">Backup name</label>
+            <input id="bizzibuddi-backup-name" autoFocus value={backupNameDraft} maxLength={80} onChange={(event) => setBackupNameDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") submitCreateBackup(); if (event.key === "Escape" && !backupLoading) setBackupNameDialogOpen(false); }} disabled={backupLoading} style={inputStyle} />
+            {backupError && <p role="alert" style={{ ...copyStyle, color: "#FCA5A5", marginTop: 12 }}>{backupError}</p>}
+            <div style={{ display: "flex", gap: 12, justifyContent: "flex-end", flexWrap: "wrap", marginTop: 22 }}>
+              <button type="button" onClick={() => setBackupNameDialogOpen(false)} disabled={backupLoading} style={textButton}>Cancel</button>
+              <button type="button" onClick={submitCreateBackup} disabled={backupLoading || backupNameDraft.trim().length > 80} style={{ ...primaryButton, width: "auto" }}>{backupLoading ? "Creating backup…" : "Create backup"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {backupRestoreDialog && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bizzibuddi-backup-restore-title"
+          aria-describedby="bizzibuddi-backup-restore-description"
+          style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(2, 8, 23, .78)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}
+        >
+          <div style={{ ...cardStyle(560), width: "100%", maxHeight: "90vh", overflowY: "auto" }}>
+            <p style={eyebrowStyle}>DATA SAFETY</p>
+            <h2 id="bizzibuddi-backup-restore-title" style={sectionHeading}>Restore backup?</h2>
+            <p style={copyStyle}>
+              You’re about to restore this backup:
+            </p>
+            <div style={{ marginTop: 10, padding: "12px 14px", border: `1px solid ${BORDER}`, borderRadius: 10, background: "rgba(255,255,255,.025)" }}>
+              <strong style={{ display: "block", overflowWrap: "anywhere" }}>{backupRestoreDialog.name || backupRestoreDialog.label || backupRestoreDialog.version || backupRestoreDialog.id}</strong>
+              <small style={{ ...smallText, display: "block", marginTop: 5 }}>{backupRestoreDialog.createdAt ? new Date(backupRestoreDialog.createdAt).toLocaleString() : backupRestoreDialog.id}</small>
+              {backupRestoreDialog.backupType === "safety" && <span style={{ display: "inline-block", marginTop: 7, padding: "2px 7px", borderRadius: 999, border: "1px solid rgba(251,191,36,.35)", color: "#FCD34D", fontSize: 10, fontWeight: 700 }}>SAFETY BACKUP</span>}
+            </div>
+            <p id="bizzibuddi-backup-restore-description" style={{ ...copyStyle, marginTop: 14 }}>
+              Restoring replaces the current workspace. BizziBuddi will automatically create a separate safety backup of the current workspace first; that safety backup will appear in the list after the restore.
+            </p>
+            {backupError && <p role="alert" style={{ ...copyStyle, color: "#FCA5A5", marginTop: 12 }}>{backupError}</p>}
+            <div style={{ display: "flex", gap: 12, justifyContent: "flex-end", flexWrap: "wrap", marginTop: 22 }}>
+              <button type="button" onClick={() => setBackupRestoreDialog(null)} disabled={Boolean(backupActionId)} style={textButton}>Cancel</button>
+              <button type="button" onClick={confirmRestoreBackup} disabled={Boolean(backupActionId)} style={{ ...primaryButton, width: "auto", background: "#B91C1C" }}>{backupActionId === backupRestoreDialog.id ? "Restoring…" : "Restore backup"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {backupDeleteDialog && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="bizzibuddi-backup-delete-title"
+          aria-describedby="bizzibuddi-backup-delete-description"
+          style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(2, 8, 23, .78)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}
+        >
+          <div style={{ ...cardStyle(560), width: "100%", maxHeight: "90vh", overflowY: "auto" }}>
+            <p style={eyebrowStyle}>DATA SAFETY</p>
+            <h2 id="bizzibuddi-backup-delete-title" style={sectionHeading}>Delete backup?</h2>
+            <p id="bizzibuddi-backup-delete-description" style={copyStyle}>
+              Permanently delete <strong>{backupDeleteDialog.name || backupDeleteDialog.label || backupDeleteDialog.version || backupDeleteDialog.id}</strong>? This cannot be undone.
+            </p>
+            {backupError && <p role="alert" style={{ ...copyStyle, color: "#FCA5A5", marginTop: 12 }}>{backupError}</p>}
+            <div style={{ display: "flex", gap: 12, justifyContent: "flex-end", flexWrap: "wrap", marginTop: 22 }}>
+              <button type="button" onClick={() => setBackupDeleteDialog(null)} disabled={Boolean(backupActionId)} style={textButton}>Cancel</button>
+              <button type="button" onClick={confirmDeleteBackup} disabled={Boolean(backupActionId)} style={{ ...primaryButton, width: "auto", background: "#B91C1C" }}>{backupActionId === backupDeleteDialog.id ? "Deleting…" : "Permanently delete"}</button>
+            </div>
+          </div>
+        </div>
+      )}
       {resetOpen && (
         <div
           role="dialog"
@@ -14731,7 +15043,7 @@ const workspaceMainTab = (active) => ({
 });
 const workspaceSubnavTray = {
   display: "block",
-  width: "224px",
+  width: "min(650px, calc(100vw - 24px))",
   minWidth: 0,
   minHeight: 0,
   margin: 0,
@@ -14755,15 +15067,16 @@ const workspaceSubnavItems = (section) => {
   };
   return {
     ...(layout[section] || layout.today),
+    width: "100%",
     minWidth: 0,
     maxWidth: "100%",
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "stretch",
-    justifyContent: "flex-start",
-    gap: 5,
-    rowGap: 5,
-    flexWrap: "nowrap",
+    boxSizing: "border-box",
+    display: "grid",
+    gridTemplateColumns: section === "account" ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)",
+    alignItems: "start",
+    justifyContent: "stretch",
+    gap: 8,
+    rowGap: 8,
     overflow: "visible",
   };
 };
@@ -14832,6 +15145,8 @@ const workspaceSubnav = {
     ["account-configuration", "Business configuration", "account", "account-profile-configuration"],
     ["account-custom-fields", "Custom fields", "account", "account-profile-custom-fields"],
     ["account-appearance", "Brand & appearance", "account", "account-profile-appearance"],
+    ["account-backups", "Backups & restore", "account", "settings-backups"],
+    ["account-start-fresh", "Start fresh", "account", "settings-data"],
     ["membership", "Membership", "membership", "account-membership"],
     ["plans", "Plans & upgrades", "membership", "plans-membership"],
     ["logout", "Log out", "logout"],
