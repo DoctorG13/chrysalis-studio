@@ -13329,11 +13329,23 @@ async function confirmDeleteAppointment() {
                             <div style={{ display: "grid", gap: 4, marginTop: 6 }}>
                               {items.slice(0, 3).map((appointment) => (
                                 <button key={appointment.id} type="button" onClick={() => { setSelectedAppointment(appointment); setShowForm(false); requestAnimationFrame(() => document.getElementById("calendar-appointments")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} style={{ width: "100%", textAlign: "left", border: "1px solid rgba(0,180,219,.35)", borderRadius: 6, padding: "5px 6px", background: "rgba(0,180,219,.10)", color: TEXT, cursor: "pointer", fontSize: 10, lineHeight: 1.25 }}>
-                                  <strong style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{appointment.time || "All day"}</strong>
-                                  <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{appointment.title || "Appointment"}</span>
+                                  <strong style={{ display: "block", minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{appointment.time || "All day"}</strong>
+                                  <span style={{ display: "block", minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{appointment.title || "Appointment"}</span>
                                 </button>
                               ))}
-                              {items.length > 3 && <span style={{ color: MUTED, fontSize: 10 }}>+ {items.length - 3} more</span>}
+                              {items.length > 3 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCalendarCursor(new Date(date));
+                                    setCalendarView("day");
+                                  }}
+                                  aria-label={`Show all ${items.length} appointments on ${formatCalendarDay(date)}`}
+                                  style={{ border: 0, padding: "3px 2px", background: "transparent", color: CYAN, fontSize: 10, textAlign: "left", cursor: "pointer", textDecoration: "underline" }}
+                                >
+                                  + {items.length - 3} more
+                                </button>
+                              )}
                             </div>
                           </div>
                         );
@@ -13351,24 +13363,24 @@ async function confirmDeleteAppointment() {
                   : [new Date(calendarCursor)];
 
                 return (
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(" + days.length + ", minmax(0, 1fr))", overflowX: "auto" }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(" + days.length + ", minmax(0, 1fr))", width: "100%", minWidth: 0, overflowX: "hidden" }}>
                     {days.map((date) => {
                       const items = cellAppointments(date);
                       const key = calendarDateKey(date);
                       const isToday = key === calendarDateKey(new Date());
                       return (
-                        <div key={key} style={{ minWidth: calendarView === "week" ? 150 : 260, minHeight: 300, borderRight: "1px solid " + BORDER, background: isToday ? "rgba(0,180,219,.08)" : "transparent" }}>
+                        <div key={key} style={{ minWidth: 0, minHeight: 300, borderRight: "1px solid " + BORDER, background: isToday ? "rgba(0,180,219,.08)" : "transparent" }}>
                           <div style={{ padding: 10, borderBottom: "1px solid " + BORDER, textAlign: "center" }}>
                             <strong style={{ display: "block", fontSize: 12 }}>{new Intl.DateTimeFormat("en-AU", { weekday: "short" }).format(date)}</strong>
                             <span style={{ color: isToday ? TEXT : MUTED, fontSize: 12 }}>{date.getDate()} {new Intl.DateTimeFormat("en-AU", { month: "short" }).format(date)}</span>
                           </div>
                           <div style={{ display: "grid", gap: 8, padding: 10 }}>
                             {items.length > 0 ? items.map((appointment) => (
-                              <button key={appointment.id} type="button" onClick={() => { setSelectedAppointment(appointment); setShowForm(false); requestAnimationFrame(() => document.getElementById("calendar-appointments")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} style={{ textAlign: "left", border: "1px solid rgba(0,180,219,.40)", borderRadius: 8, padding: 9, background: "rgba(0,180,219,.10)", color: TEXT, cursor: "pointer" }}>
-                                <strong style={{ display: "block", fontSize: 12 }}>{appointment.time || "All day"}</strong>
-                                <span style={{ display: "block", marginTop: 3, fontSize: 12 }}>{appointment.title || "Appointment"}</span>
-                                {appointment.personName && <span style={{ display: "block", marginTop: 3, color: MUTED, fontSize: 10 }}>{appointment.personName}</span>}
-                                {appointment.jobTitle && <span style={{ display: "block", marginTop: 2, color: MUTED, fontSize: 10 }}>{appointment.jobTitle}</span>}
+                              <button key={appointment.id} type="button" onClick={() => { setSelectedAppointment(appointment); setShowForm(false); requestAnimationFrame(() => document.getElementById("calendar-appointments")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} style={{ display: "block", width: "100%", minWidth: 0, boxSizing: "border-box", whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word", textAlign: "left", border: "1px solid rgba(0,180,219,.40)", borderRadius: 8, padding: 9, background: "rgba(0,180,219,.10)", color: TEXT, cursor: "pointer" }}>
+                                <strong style={{ display: "block", fontSize: 12, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{appointment.time || "All day"}</strong>
+                                <span style={{ display: "block", minWidth: 0, marginTop: 3, fontSize: 12, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{appointment.title || "Appointment"}</span>
+                                {appointment.personName && <span style={{ display: "block", minWidth: 0, marginTop: 3, color: MUTED, fontSize: 10, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{appointment.personName}</span>}
+                                {appointment.jobTitle && <span style={{ display: "block", minWidth: 0, marginTop: 2, color: MUTED, fontSize: 10, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{appointment.jobTitle}</span>}
                               </button>
                             )) : (
                               <span style={{ color: MUTED, fontSize: 11, padding: 8 }}>No appointments</span>
