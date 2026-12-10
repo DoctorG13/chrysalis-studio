@@ -1521,7 +1521,11 @@ export default function BizzibuddiAccountPage() {
             productionRecords={productionRecords}
             initialAppointmentId={deepLink.appointmentId}
             onOpenProduction={(jobId) => selectView("production", { jobId })}
-            onOpenJob={(jobId) => selectView("jobs", { jobId })}
+            onOpenJob={(jobId) => {
+              const linkedJob = jobs.find((job) => String(job.id) === String(jobId));
+              if (!linkedJob) return;
+              selectView("jobs", { jobId: String(linkedJob.id) });
+            }}
             onAddAppointment={async (appointment) => {
               const result = await bizzibuddiAuthRequest("/api/bizzibuddi/auth/calendar", {
                 method: "POST",
@@ -4330,14 +4334,21 @@ function JobsPanel({ jobs, people, account, templates, productionRecords, onSave
   useEffect(() => {
     if (!focusedJobId || !focusedJobRef.current) return undefined;
 
-    const frame = window.requestAnimationFrame(() => {
-      focusedJobRef.current?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
+    const targetJobId = String(focusedJobId);
+    let secondFrame = 0;
+    const firstFrame = window.requestAnimationFrame(() => {
+      secondFrame = window.requestAnimationFrame(() => {
+        document.getElementById("bizzibuddi-job-" + targetJobId)?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
       });
     });
 
-    return () => window.cancelAnimationFrame(frame);
+    return () => {
+      window.cancelAnimationFrame(firstFrame);
+      if (secondFrame) window.cancelAnimationFrame(secondFrame);
+    };
   }, [focusedJobId, showForm, jobs]);
 
 
@@ -4438,6 +4449,7 @@ function JobsPanel({ jobs, people, account, templates, productionRecords, onSave
           return (
           <article
             key={job.id}
+            id={"bizzibuddi-job-" + String(job.id)}
             ref={isFocused ? focusedJobRef : null}
             style={{
               ...jobCard,
