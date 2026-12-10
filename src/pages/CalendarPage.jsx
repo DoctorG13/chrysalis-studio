@@ -441,7 +441,7 @@ export default function CalendarPage({
       });
     });
 
-    return events.slice(0, 4);
+    return events;
   }
 
   function openNewAppointment(

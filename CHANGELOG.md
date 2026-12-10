@@ -1,3 +1,34 @@
+# Unreleased — Job Finance Workspace
+
+### Added
+- Added Payments, Quotes and Invoices tabs to each individual job workspace.
+- Embedded the existing Finance workflows in a job-scoped view, reusing the existing invoice, quote, payment, refund and persistence handlers.
+- Restricted job finance lists to records linked to the selected job and its client; new invoices, quotes and job payments inherit the selected job/client.
+- Added direct Job Actions shortcuts for adding a payment, creating an invoice and creating a quote without leaving the job workspace.
+
+### Improved
+- Kept business-wide Finance reporting, expenses, cashflow and revenue views separate from the job-scoped workspace.
+- Preserved recorded production labour import and editable invoice line totals.
+- Removed a repeated production-readiness badge when it duplicates the production stage.
+
+### Testing
+- TypeScript JSX transpilation/parser check passed with zero diagnostics.
+- Source assertions passed for finance callback propagation, job-scoped invoice/payment/quote filtering, selected-job defaults, recorded-labour preservation and unchanged global Finance default mode.
+- `npm run release:check` passed.
+- `npm run test:workflow` passed.
+- `npm run build` passed.
+- Browser acceptance testing completed.
+
+### Job finance visual polish
+- Condensed the Job Payments panel, summary cards, payment rows and activity spacing while retaining all payment form and record actions.
+- Normalised common mis-encoded separators and dash characters in payment activity descriptions at render time.
+- Hid Cashflow Intelligence in job-scoped Finance while keeping it available in the business-wide Finance view.
+- No database or API changes.
+
+### Follow-up validation
+- Static source checks passed for the condensed layout, job-scoped Cashflow Intelligence visibility, activity-text normalisation and retained payment submit/edit/remove handlers.
+- Run the full local release checks and browser acceptance test against this polished replacement before committing or deploying.
+
 # Unreleased — Production Templates During Job Creation
 
 ### Added

@@ -254,12 +254,29 @@ export default function FinancePage({
     if (!navigation?.token || navigation.page !== "finance") return;
 
     const label = String(navigation.label || "").toLowerCase();
+    const action = String(navigation.action || "").toLowerCase();
     if (["overview", "quotes", "invoices", "payments"].includes(label)) {
       setFinanceTab(label);
     } else if (label === "outstanding") {
       setFinanceTab("payments");
     }
-  }, [navigation?.token, navigation?.page, navigation?.label]);
+    if (!action || !navigation.jobId) return;
+    const linkedJob = jobs.find((item) => String(item.id) === String(navigation.jobId));
+    if (!linkedJob) return;
+    if (action === "add-payment") {
+      setFinanceTab("payments");
+      startNewPayment(null, linkedJob);
+    } else if (action === "manage-payments") {
+      setFinanceTab("payments");
+      setPaymentForm(null);
+    } else if (action === "invoice") {
+      setFinanceTab("invoices");
+      startNew(linkedJob);
+    } else if (action === "quote") {
+      setFinanceTab("quotes");
+      startNewQuote(linkedJob);
+    }
+  }, [navigation?.token, navigation?.page, navigation?.label, navigation?.action, navigation?.jobId, jobs]);
 
 
   const [financeTab, setFinanceTab] = useState("overview");
@@ -1012,7 +1029,7 @@ export default function FinancePage({
     setError("");
   }
 
-  function startNew() {
+  function startNew(job = null) {
     setSelectedId("");
     setError("");
 
@@ -1022,8 +1039,8 @@ export default function FinancePage({
           invoices
         ),
       clientId:
-        clients[0]?.id || "",
-      jobId: "",
+        job?.clientId || clients[0]?.id || "",
+      jobId: job?.id || "",
       issueDate: today(),
       dueDate: "",
       status: "Draft",
@@ -1036,7 +1053,7 @@ export default function FinancePage({
     });
   }
 
-  function startNewQuote() {
+  function startNewQuote(job = null) {
     setSelectedId("");
     setError("");
     setDocumentType("quote");
@@ -1046,8 +1063,8 @@ export default function FinancePage({
     setForm({
       type: "quote",
       number: nextQuoteNumber(quotes),
-      clientId: clients[0]?.id || "",
-      jobId: "",
+      clientId: job?.clientId || clients[0]?.id || "",
+      jobId: job?.id || "",
       issueDate,
       validUntil: addDays(issueDate, 30),
       status: "Draft",

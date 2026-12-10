@@ -244,7 +244,16 @@ export default function CalendarDay({
         })}
 
         {events.length > 4 && (
-          <span style={{ color: "#8B1E3F", fontSize: 10, fontWeight: 700 }}>
+          <span
+            style={{
+              color: "#8B1E3F",
+              fontSize: 10,
+              fontWeight: 700,
+              cursor: "pointer",
+              textDecoration: "underline",
+              textUnderlineOffset: 2,
+            }}
+          >
             +{events.length - 4} more
           </span>
         )}

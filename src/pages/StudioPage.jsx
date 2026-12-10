@@ -28,6 +28,7 @@ export default function StudioPage({
   searchResults = [],
   onClearSearch,
   onOpenCalendar,
+  onJobFinanceAction,
   ownerName = "Your Name",
 }) {
   const [
@@ -204,6 +205,10 @@ export default function StudioPage({
           onClose={() =>
             setShowJobsWorkspace(false)
           }
+          onFinanceAction={(request) => {
+            setShowJobsWorkspace(false);
+            onJobFinanceAction?.(request);
+          }}
         />
       </SlidePanel>
     </>

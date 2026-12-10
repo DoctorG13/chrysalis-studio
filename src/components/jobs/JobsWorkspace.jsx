@@ -435,6 +435,7 @@ export default function JobsWorkspace({
   deleteJob,
   onClose,
   navigation,
+  onFinanceAction,
 }) {
   const editorRef = useRef(null);
   const feedbackTimerRef = useRef(null);
@@ -897,6 +898,7 @@ export default function JobsWorkspace({
               onSave={saveJob}
               onDelete={handleDeleteJob}
               onCancel={() => setSelectedJobId(null)}
+              onFinanceAction={onFinanceAction}
             />
           </div>
         )}
