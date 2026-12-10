@@ -509,6 +509,14 @@ export default function BizzibuddiAccountPage() {
   }
 
   function openWorkspaceFlyoutOnHover(section, event) {
+    if (section === "calendar") {
+      if (workspaceFlyoutCloseTimer.current) {
+        window.clearTimeout(workspaceFlyoutCloseTimer.current);
+        workspaceFlyoutCloseTimer.current = null;
+      }
+      setWorkspaceFlyoutSection("");
+      return;
+    }
     if (workspaceFlyoutCloseTimer.current) {
       window.clearTimeout(workspaceFlyoutCloseTimer.current);
       workspaceFlyoutCloseTimer.current = null;
@@ -526,6 +534,11 @@ export default function BizzibuddiAccountPage() {
   }
 
   function handleWorkspaceNavActivation(section, action) {
+    if (section === "calendar") {
+      setWorkspaceFlyoutSection("");
+      action();
+      return;
+    }
     if (typeof window !== "undefined" && window.matchMedia("(max-width: 760px)").matches) {
       setWorkspaceFlyoutSection((current) => current === section ? "" : section);
     }
@@ -1508,6 +1521,7 @@ export default function BizzibuddiAccountPage() {
             productionRecords={productionRecords}
             initialAppointmentId={deepLink.appointmentId}
             onOpenProduction={(jobId) => selectView("production", { jobId })}
+            onOpenJob={(jobId) => selectView("jobs", { jobId })}
             onAddAppointment={async (appointment) => {
               const result = await bizzibuddiAuthRequest("/api/bizzibuddi/auth/calendar", {
                 method: "POST",
@@ -13046,6 +13060,7 @@ function CalendarPanel({
   onUpdateAppointment,
   onDeleteAppointment,
   onOpenProduction,
+  onOpenJob,
   onBack,
 }) {
   const [showForm, setShowForm] = useState(false);
@@ -13455,7 +13470,10 @@ async function confirmDeleteAppointment() {
               )}
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
-              <button type="button" onClick={() => startEdit(selectedAppointment)} style={smallActionButton}>Edit</button>
+              {selectedAppointment.jobId && jobs.some((job) => String(job.id) === String(selectedAppointment.jobId)) && (
+                <button type="button" onClick={() => onOpenJob?.(selectedAppointment.jobId)} style={smallActionButton}>Job</button>
+              )}
+              <button type="button" onClick={() => startEdit(selectedAppointment)} style={smallActionButton}>Edit Appointment</button>
               <button type="button" onClick={() => handleDelete(selectedAppointment)} style={smallDangerButton}>Delete</button>
               <button type="button" onClick={() => setSelectedAppointment(null)} style={{ ...smallActionButton, borderColor: BORDER, color: MUTED }}>Close</button>
             </div>
@@ -15160,11 +15178,7 @@ const workspaceSubnav = {
     ["jobs", "Jobs", "jobs"],
     ["production", "Production", "production"],
   ],
-  calendar: [
-    ["calendar", "Calendar", "calendar", "calendar-grid"],
-    ["calendar-appointments", "Appointments", "calendar", "calendar-appointments"],
-    ["calendar-add", "Add appointment", "calendar", "calendar-appointment-form"],
-  ],
+  calendar: [],
   finance: [
     ["finance-overview", "Revenue", "finance", "finance-revenue"],
     ["quotes", "Quotes", "finance", "finance-quotes"],
@@ -15217,11 +15231,7 @@ function getWorkspaceSubnav(account) {
       ["jobs", "Jobs", "jobs"],
       ["production", "Production", "production"],
     ],
-    calendar: [
-      ["calendar", "Calendar", "calendar", "calendar-grid"],
-      ["calendar-appointments", "Appointments", "calendar", "calendar-appointments"],
-      ["calendar-add", "Add appointment", "calendar", "calendar-appointment-form"],
-    ],
+    calendar: [],
   };
 }
 const footerStyle = { textAlign: "center", color: MUTED, fontSize: 12, lineHeight: 1.8, marginTop: 32 };

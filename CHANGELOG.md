@@ -1,3 +1,10 @@
+# Unreleased — Calendar navigation and appointment job shortcut
+
+### Improved
+- Removed the redundant Calendar submenu; the Calendar navigation item now opens the calendar directly on desktop and mobile.
+- Added a Job shortcut to selected calendar appointments when they are linked to an existing job, opening that specific job in the Jobs workspace.
+- Renamed the selected appointment action from Edit to Edit Appointment while preserving Delete and Close actions.
+
 # Unreleased — Job Finance Workspace
 
 ### Added
