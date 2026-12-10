@@ -1,3 +1,9 @@
+# Unreleased — Calendar appointment job deep-link fix
+
+### Fixed
+- Resolve the canonical linked job ID from the selected calendar appointment before opening the Jobs workspace.
+- Scroll directly to the matching job card after the Jobs workspace renders, using a stable job-card target.
+
 # Unreleased — Calendar navigation and appointment job shortcut
 
 ### Improved
