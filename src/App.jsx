@@ -325,6 +325,13 @@ function ChrysalisApplication({ authenticatedUser }) {
     });
   }
 
+  function handleJobFinanceAction({ action, job }) {
+    if (!job) return;
+    closeWorkspace();
+    setCurrentPage("finance");
+    setNavigationRequest({ page: "finance", action, jobId: job.id, token: Date.now() });
+  }
+
   function handleNotificationJob(client, job) {
     if (!job) return;
 
@@ -359,6 +366,7 @@ function ChrysalisApplication({ authenticatedUser }) {
             deleteJob={deleteJob}
             onClose={() => setCurrentPage("studio")}
             navigation={navigationRequest}
+            onFinanceAction={handleJobFinanceAction}
           />
         );
       case "garments":
@@ -424,6 +432,7 @@ function ChrysalisApplication({ authenticatedUser }) {
             searchResults={searchResults}
             onClearSearch={() => setSearchQuery("")}
             onOpenCalendar={() => setCurrentPage("calendar")}
+            onJobFinanceAction={handleJobFinanceAction}
             ownerName={displayBranding.ownerName}
           />
         );

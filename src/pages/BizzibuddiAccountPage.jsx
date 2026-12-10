@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import BizziBuddiLogo from "../components/common/BizziBuddiLogo";
 import BizziBuddiAccountBuddi from "../components/common/BizziBuddiAccountBuddi";
 import { bizzibuddiPlans, getBizzibuddiPlan, hasBizzibuddiFeature } from "../data/bizzibuddiPlans";
@@ -606,6 +606,7 @@ export default function BizzibuddiAccountPage() {
       appointmentId: target.appointmentId || "",
       invoiceId: target.invoiceId || "",
       expenseId: target.expenseId || "",
+      financeAction: target.financeAction || "",
     };
 
     writeWorkspaceRoute(nextView, nextDeepLink);
@@ -1100,6 +1101,55 @@ export default function BizzibuddiAccountPage() {
     return result.record;
   }
 
+  const jobFinanceProps = {
+    invoices,
+    jobPayments,
+    people,
+    automationEvents,
+    timeEntries: productionTimeEntries,
+    onRecordPayment: recordAccountPayment,
+    onUpdatePayment: updateAccountPayment,
+    onDeletePayment: deleteAccountPayment,
+    onRecordJobPayment: recordAccountJobPayment,
+    onUpdateJobPayment: updateAccountJobPayment,
+    onDeleteJobPayment: deleteAccountJobPayment,
+    onAddInvoice: async (invoice) => {
+      const result = await bizzibuddiAuthRequest("/api/bizzibuddi/auth/invoices", {
+        method: "POST",
+        body: JSON.stringify(invoice),
+      });
+      setInvoices((current) => [result.invoice, ...current.filter((item) => item.id !== result.invoice.id)]
+        .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || "")));
+      return result.invoice;
+    },
+    onUpdateInvoice: async (invoiceId, invoice) => {
+      const result = await bizzibuddiAuthRequest("/api/bizzibuddi/auth/invoices/" + encodeURIComponent(invoiceId), {
+        method: "PUT",
+        body: JSON.stringify(invoice),
+      });
+      setInvoices((current) => current.map((item) => item.id === invoiceId ? result.invoice : item)
+        .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || "")));
+      return result.invoice;
+    },
+    onDeleteInvoice: async (invoiceId) => {
+      await bizzibuddiAuthRequest("/api/bizzibuddi/auth/invoices/" + encodeURIComponent(invoiceId), { method: "DELETE" });
+      setInvoices((current) => current.filter((item) => item.id !== invoiceId));
+    },
+    onIssueInvoice: async (invoiceId) => {
+      const result = await bizzibuddiAuthRequest("/api/bizzibuddi/auth/invoices/" + encodeURIComponent(invoiceId) + "/issue", { method: "POST" });
+      setInvoices((current) => current.map((invoice) => invoice.id === invoiceId ? result.invoice : invoice));
+      return result.invoice;
+    },
+    onMarkPaid: async (invoiceId) => {
+      const result = await bizzibuddiAuthRequest("/api/bizzibuddi/auth/invoices/" + encodeURIComponent(invoiceId) + "/payments", {
+        method: "POST",
+        body: JSON.stringify({ method: "Other" }),
+      });
+      setInvoices((current) => current.map((invoice) => invoice.id === invoiceId ? result.invoice : invoice));
+      return result.invoice;
+    },
+  };
+
   return (
     <>
       {account && shortcutHelpOpen && (
@@ -1390,6 +1440,8 @@ export default function BizzibuddiAccountPage() {
             timeEntries={productionTimeEntries}
             initialInvoiceId={deepLink.invoiceId}
             initialExpenseId={deepLink.expenseId}
+            initialJobId={deepLink.jobId}
+            initialFinanceAction={deepLink.financeAction}
             onExpensesChange={setSearchExpenses}
             onPlans={() => selectView("plans")}
             onRecordPayment={recordAccountPayment}
@@ -1568,7 +1620,11 @@ export default function BizzibuddiAccountPage() {
             people={people}
             account={account}
             templates={productionTemplates}
+            productionRecords={productionRecords}
             onSaveProduction={saveProductionRecord}
+            onCreateTemplate={createProductionTemplate}
+            onUpdateTemplate={updateProductionTemplate}
+            onDeleteTemplate={deleteProductionTemplate}
             timeEntries={productionTimeEntries}
             onStartTimer={startProductionTimer}
             onStopTimer={stopProductionTimer}
@@ -1607,6 +1663,7 @@ export default function BizzibuddiAccountPage() {
               setJobs((current) => current.filter((item) => item.id !== jobId));
             }}
             initialJobId={deepLink.jobId}
+            financeProps={jobFinanceProps}
             onOpenProduction={(jobId) => selectView("production", { jobId })}
             onOpenJob={(jobId) => selectView("jobs", { jobId })}
             onBack={() => selectView("dashboard")}
@@ -4012,7 +4069,7 @@ function PeoplePanel({ people, jobs, appointments, invoices, productionRecords, 
   </section>;
 }
 
-function JobsPanel({ jobs, people, account, templates, onSaveProduction, timeEntries, onStartTimer, onStopTimer, onCreateTimeEntry, onUpdateTimeEntry, onDeleteTimeEntry, onAddJob, onUpdateJob, onDeleteJob, initialJobId, initialPersonId, onNotify, onOpenProduction, onOpenJob, onBack }) {
+function JobsPanel({ jobs, people, account, templates, productionRecords, onSaveProduction, onCreateTemplate, onUpdateTemplate, onDeleteTemplate, timeEntries, onStartTimer, onStopTimer, onCreateTimeEntry, onUpdateTimeEntry, onDeleteTimeEntry, onAddJob, onUpdateJob, onDeleteJob, initialJobId, initialPersonId, onNotify, onOpenProduction, onOpenJob, onBack, financeProps = {} }) {
   const [showForm, setShowForm] = useState(false);
   const [editingJob, setEditingJob] = useState(null);
   const [error, setError] = useState("");
@@ -4022,6 +4079,7 @@ function JobsPanel({ jobs, people, account, templates, onSaveProduction, timeEnt
   const [timeline, setTimeline] = useState([]);
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [selectedJobId, setSelectedJobId] = useState("");
+  const [initialJobTab, setInitialJobTab] = useState("overview");
   const [pendingDelete, setPendingDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const focusedJobRef = useRef(null);
@@ -4060,9 +4118,10 @@ function JobsPanel({ jobs, people, account, templates, onSaveProduction, timeEnt
   }, [initialJobId, jobs]);
 
   async function toggleTimeline(job) {
-    if (timelineJobId === job.id) {
+    if (String(timelineJobId) === String(job.id)) {
       setTimelineJobId(null);
       setTimeline([]);
+      setTimelineLoading(false);
       return;
     }
 
@@ -4222,10 +4281,23 @@ function JobsPanel({ jobs, people, account, templates, onSaveProduction, timeEnt
 
   const focusedJobId = selectedJobId || timelineJobId || initialJobId || "";
 
+  function openJobProduction(jobId) {
+    const job = jobs.find((item) => String(item.id) === String(jobId));
+    if (!job) return;
+    setSelectedJobId(String(job.id));
+    setTimelineJobId(null);
+    setTimeline([]);
+    setEditingJob(null);
+    setShowForm(false);
+    setInitialJobTab("production");
+    window.requestAnimationFrame(() => focusedJobRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
+
   function handleOpenJob(jobId) {
     const job = jobs.find((item) => String(item.id) === String(jobId));
     if (!job) return;
 
+    setInitialJobTab("overview");
     setSelectedJobId(String(job.id));
     setTimelineJobId(null);
     setTimeline([]);
@@ -4254,62 +4326,6 @@ function JobsPanel({ jobs, people, account, templates, onSaveProduction, timeEnt
     return () => window.cancelAnimationFrame(frame);
   }, [focusedJobId, showForm, jobs]);
 
-  function getJobNextAction(job) {
-    if (job.status === "Complete" || job.productionReadiness === "Complete") {
-      return {
-        label: "Review timeline",
-        detail: "This job is complete. Review its history for the final record.",
-        action: () => toggleTimeline(job),
-      };
-    }
-
-    if (job.productionReadiness === "Overdue") {
-      return {
-        label: "Open production",
-        detail: "The production ready-by date has passed and needs attention.",
-        action: () => onOpenProduction?.(job.id),
-        urgent: true,
-      };
-    }
-
-    if (job.productionReadiness === "Tasks outstanding") {
-      return {
-        label: "Open production",
-        detail: `${job.productionTaskCount - (job.productionCompletedTaskCount || 0)} production task(s) remain.`,
-        action: () => onOpenProduction?.(job.id),
-      };
-    }
-
-    if (job.productionReadiness === "Ready") {
-      return {
-        label: "Open production",
-        detail: "Production is ready for the next workflow step.",
-        action: () => onOpenProduction?.(job.id),
-      };
-    }
-
-    if (job.productionReadiness === "Not started") {
-      return {
-        label: "Start production",
-        detail: "Production has not started yet. Open the production workflow to begin.",
-        action: () => onOpenProduction?.(job.id),
-      };
-    }
-
-    if (job.status === "Waiting") {
-      return {
-        label: "Review job",
-        detail: "This job is waiting. Review the job details before moving it forward.",
-        action: () => startEdit(job),
-      };
-    }
-
-    return {
-      label: "Continue production",
-      detail: "Open the production workflow to keep this job moving.",
-      action: () => onOpenProduction?.(job.id),
-    };
-  }
 
   return <section style={cardStyle(940)}>
     <button type="button" onClick={onBack} style={textButton}>← Back to business</button>
@@ -4404,7 +4420,6 @@ function JobsPanel({ jobs, people, account, templates, onSaveProduction, timeEnt
       <div style={{ display: "grid", gap: 12, marginTop: 28 }}>
         {jobs.map((job) => {
           const isFocused = String(focusedJobId) === String(job.id);
-          const nextAction = isFocused ? getJobNextAction(job) : null;
 
           return (
           <article
@@ -4447,14 +4462,19 @@ function JobsPanel({ jobs, people, account, templates, onSaveProduction, timeEnt
                   )}
                 </div>
               )}
-              <div style={{ marginTop: 10, maxWidth: 360 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginBottom: 5 }}>
-                  <span style={{ ...smallText, fontSize: 11 }}>Production: {job.productionStage || "Not started"}</span>
-                  <span style={{ ...smallText, fontSize: 11, fontWeight: 700 }}>{job.productionProgress || 0}%</span>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8, maxWidth: 520 }}>
+                <div style={{ flex: "1 1 auto", minWidth: 0 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginBottom: 5 }}>
+                    <span style={{ ...smallText, fontSize: 11 }}>Production: {job.productionStage || "Not started"}</span>
+                    <span style={{ ...smallText, fontSize: 11, fontWeight: 700 }}>{job.productionProgress || 0}%</span>
+                  </div>
+                  <div style={{ ...jobProgressTrack, height: 5 }}>
+                    <div style={{ ...jobProgressFill, width: (job.productionProgress || 0) + "%" }} />
+                  </div>
                 </div>
-                <div style={jobProgressTrack}>
-                  <div style={{ ...jobProgressFill, width: (job.productionProgress || 0) + "%" }} />
-                </div>
+                <button type="button" onClick={() => openJobProduction(job.id)} style={{ ...smallActionButton, width: "auto", flex: "0 0 auto", whiteSpace: "nowrap", padding: "7px 10px", fontSize: 11 }}>
+                  {job.productionStage && job.productionStage !== "Not started" ? "Edit Production →" : "Start Production →"}
+                </button>
               </div>
               {job.productionTaskCount > 0 && (
                 <span style={{ ...smallText, display: "block", marginTop: 5 }}>
@@ -4462,12 +4482,14 @@ function JobsPanel({ jobs, people, account, templates, onSaveProduction, timeEnt
                 </span>
               )}
               <div style={{ display: "flex", gap: 7, alignItems: "center", flexWrap: "wrap", marginTop: 7 }}>
-                <span
-                  style={jobReadinessBadge(job.productionReadiness || "In progress")}
-                  title={job.productionReadinessDetail || ""}
-                >
-                  {job.productionReadiness || "In progress"}
-                </span>
+                {String(job.productionReadiness || "In progress") !== String(job.productionStage || "Not started") && (
+                  <span
+                    style={jobReadinessBadge(job.productionReadiness || "In progress")}
+                    title={job.productionReadinessDetail || ""}
+                  >
+                    {job.productionReadiness || "In progress"}
+                  </span>
+                )}
                 {job.productionDueDate && (
                   <span
                     style={jobDueDateBadge(job.productionDueDate, job.productionReadiness || "In progress")}
@@ -4477,96 +4499,30 @@ function JobsPanel({ jobs, people, account, templates, onSaveProduction, timeEnt
                   </span>
                 )}
               </div>
-              {nextAction && (
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 12,
-                    marginTop: 12,
-                    padding: "11px 12px",
-                    borderRadius: 10,
-                    border: "1px solid " + (nextAction.urgent ? "rgba(248,113,113,.42)" : "rgba(0,180,219,.30)"),
-                    background: nextAction.urgent ? "rgba(248,113,113,.07)" : "rgba(0,180,219,.055)",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <div style={{ minWidth: 0, flex: "1 1 220px" }}>
-                    <small style={{ ...smallText, color: nextAction.urgent ? "#FCA5A5" : CYAN, fontWeight: 900, letterSpacing: ".08em" }}>NEXT ACTION</small>
-                    <span style={{ display: "block", marginTop: 3, color: MUTED, fontSize: 12, lineHeight: 1.45 }}>{nextAction.detail}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={nextAction.action}
-                    style={{
-                      ...smallActionButton,
-                      width: "auto",
-                      borderColor: nextAction.urgent ? "rgba(248,113,113,.45)" : "rgba(0,180,219,.45)",
-                    }}
-                  >
-                    {nextAction.label} →
-                  </button>
-                </div>
-              )}
+
             </div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end", width: "100%", marginTop: 12 }}>
-              <QuickJobTimeActions
-                job={job}
-                account={account}
-                timeEntries={(timeEntries || []).filter((entry) => String(entry.jobId) === String(job.id))}
-                allTimeEntries={timeEntries || []}
-                onStartTimer={onStartTimer}
-                onStopTimer={onStopTimer}
-                onCreateTimeEntry={onCreateTimeEntry}
-                onUpdateTimeEntry={onUpdateTimeEntry}
-                onDeleteTimeEntry={onDeleteTimeEntry}
-              />
-              <span style={jobStatus}>{job.status}</span>
-              <button type="button" onClick={() => toggleTimeline(job)} style={{ ...smallActionButton, ...jobActionButtonStyle, width: "auto", margin: 0 }}>
-                {timelineJobId === job.id ? "Hide timeline" : "Timeline"}
-              </button>
-              <button type="button" onClick={() => handleOpenJob(job.id)} style={{ ...smallActionButton, ...jobActionButtonStyle, width: "auto", margin: 0 }}>Open workspace</button>
-              <button type="button" onClick={() => onOpenProduction(job.id)} style={{ ...smallActionButton, ...jobActionButtonStyle, width: "auto", margin: 0 }}>Production</button>
-              <button type="button" onClick={() => startEdit(job)} style={{ ...smallActionButton, ...jobActionButtonStyle, width: "auto", margin: 0 }}>Edit</button>
-              <button type="button" onClick={() => handleDelete(job)} style={{ ...smallDangerButton, ...jobActionButtonStyle, width: "auto", margin: 0 }}>Delete</button>
-              {timelineJobId === job.id && (
-                <div style={{ width: "100%", marginTop: 14, paddingTop: 14, borderTop: "1px solid " + BORDER }}>
-                  <small style={smallText}>JOB TIMELINE</small>
-                  {timelineLoading ? (
-                    <span style={{ display: "block", marginTop: 10, color: MUTED, fontSize: 12 }}>Loading job history…</span>
-                  ) : timeline.length > 0 ? (
-                    <div style={{ display: "grid", gap: 8, marginTop: 9 }}>
-                      {timeline.map((item) => (
-                        <div key={item.id} style={{ display: "grid", gridTemplateColumns: "92px minmax(0,1fr)", gap: 8, padding: "8px 9px", borderRadius: 9, background: "rgba(255,255,255,.025)", border: "1px solid rgba(255,255,255,.08)" }}>
-                          <span style={{ color: MUTED, fontSize: 10, fontWeight: 700 }}>{formatTimelineDate(item.date)}</span>
-                          <div>
-                            <strong style={{ display: "block", fontSize: 12 }}>{item.label}</strong>
-                            <span style={{ color: MUTED, fontSize: 11 }}>{item.detail}</span>
-                            {item.jobId && (
-                              <button
-                                type="button"
-                                onClick={() => onOpenJob(item.jobId)}
-                                style={{ ...smallActionButton, marginTop: 6, width: "auto" }}
-                              >
-                                Open job
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <span style={{ display: "block", marginTop: 10, color: MUTED, fontSize: 12 }}>No timeline events recorded yet.</span>
-                  )}
-                </div>
-              )}
-            </div>
+            {!isFocused && (
+              <div className="bb-job-card-actions" style={{ display: "flex", gap: 7, alignItems: "center", flexWrap: "nowrap", justifyContent: "flex-end", width: "100%", marginTop: 12, minWidth: 0, overflowX: "auto", paddingBottom: 2 }}>
+                <button type="button" onClick={() => handleOpenJob(job.id)} style={{ ...smallActionButton, ...jobActionButtonStyle, width: "auto", margin: 0, flex: "0 0 auto" }}>Open workspace</button>
+                <button type="button" onClick={() => openJobProduction(job.id)} style={{ ...smallActionButton, ...jobActionButtonStyle, width: "auto", margin: 0, flex: "0 0 auto" }}>Production</button>
+                <button type="button" onClick={() => { setSelectedJobId(String(job.id)); setInitialJobTab("timeline"); toggleTimeline(job); }} style={{ ...smallActionButton, ...jobActionButtonStyle, width: "auto", margin: 0, flex: "0 0 auto" }}>Timeline</button>
+                <button type="button" onClick={() => startEdit(job)} style={{ ...smallActionButton, ...jobActionButtonStyle, width: "auto", margin: 0, flex: "0 0 auto" }}>Edit</button>
+                <button type="button" onClick={() => handleDelete(job)} style={{ ...smallDangerButton, ...jobActionButtonStyle, width: "auto", margin: 0, flex: "0 0 auto" }}>Delete</button>
+              </div>
+            )}
             {isFocused && !showForm && (
               <div style={{ width: "100%", flex: "1 1 100%", marginTop: 16 }}>
                 <IndividualJobWorkspace
                   job={job}
                   account={account}
+                  financeProps={financeProps}
+                  productionRecords={productionRecords}
+                  templates={templates}
+                  onSaveProduction={onSaveProduction}
+                  onCreateTemplate={onCreateTemplate}
+                  onUpdateTemplate={onUpdateTemplate}
+                  onDeleteTemplate={onDeleteTemplate}
+                  initialTab={initialJobTab}
                   timeEntries={(timeEntries || []).filter((entry) => String(entry.jobId) === String(job.id))}
                   allTimeEntries={timeEntries || []}
                   onStartTimer={onStartTimer}
@@ -4575,7 +4531,18 @@ function JobsPanel({ jobs, people, account, templates, onSaveProduction, timeEnt
                   onUpdateTimeEntry={onUpdateTimeEntry}
                   onDeleteTimeEntry={onDeleteTimeEntry}
                   onEditJob={() => startEdit(job)}
-                  onOpenProduction={() => onOpenProduction?.(job.id)}
+                  onDeleteJob={() => handleDelete(job)}
+                  onOpenProduction={() => openJobProduction(job.id)}
+                  onToggleTimeline={() => toggleTimeline(job)}
+                  onCloseJob={() => {
+                    setSelectedJobId("");
+                    setTimelineJobId(null);
+                    setTimeline([]);
+                  }}
+                  timeline={timelineJobId === job.id ? timeline : []}
+                  timelineLoading={timelineJobId === job.id && timelineLoading}
+                  timelineOpen={timelineJobId === job.id}
+                  onOpenJob={onOpenJob}
                 />
               </div>
             )}
@@ -6569,140 +6536,6 @@ function AutomationPanel({ account, events, invoices, onPlans, onRunChecks, onBa
   </section>;
 }
 
-function QuickJobTimeActions({ job, account, timeEntries, allTimeEntries, onStartTimer, onStopTimer, onCreateTimeEntry, onUpdateTimeEntry, onDeleteTimeEntry }) {
-  const [formOpen, setFormOpen] = useState(false);
-  const [editingEntry, setEditingEntry] = useState(null);
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [hours, setHours] = useState("0");
-  const [minutes, setMinutes] = useState("0");
-  const [notes, setNotes] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [now, setNow] = useState(Date.now());
-  const [timePanelOpen, setTimePanelOpen] = useState(false);
-  const [showEntries, setShowEntries] = useState(false);
-  const [pendingDeleteEntry, setPendingDeleteEntry] = useState(null);
-  const activeTimer = (allTimeEntries || []).find((entry) => !entry.stoppedAt) || null;
-  const jobTimer = (timeEntries || []).find((entry) => !entry.stoppedAt) || null;
-  const totalSeconds = (timeEntries || []).reduce((sum, entry) => sum + (entry.stoppedAt ? Number(entry.durationSeconds || 0) : Math.max(0, Math.round((now - new Date(entry.startedAt).getTime()) / 1000))), 0);
-  const money = (value) => new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" }).format(Number(value || 0));
-  const duration = (seconds) => `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
-  const effectiveRate = job.hourlyRate ?? account?.defaultHourlyRate ?? null;
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  async function toggleTimer() {
-    setBusy(true); setError("");
-    try {
-      if (jobTimer) await onStopTimer(jobTimer.id);
-      else await onStartTimer(job.id);
-    } catch (err) { setError(err.message || "Could not update the timer."); }
-    finally { setBusy(false); }
-  }
-
-  function openNewEntry() {
-    setEditingEntry(null); setDate(new Date().toISOString().slice(0, 10)); setHours("0"); setMinutes("0"); setNotes(""); setFormOpen(true); setError("");
-  }
-
-  function openEditEntry(entry) {
-    const seconds = Number(entry.durationSeconds || 0);
-    setEditingEntry(entry);
-    setDate(entry.date || entry.startedAt?.slice(0, 10) || new Date().toISOString().slice(0, 10));
-    const totalMinutes = Math.round(seconds / 60);
-    setHours(String(Math.floor(totalMinutes / 60)));
-    setMinutes(String(totalMinutes % 60));
-    setNotes(entry.notes || "");
-    setFormOpen(true); setError("");
-  }
-
-  async function saveTime(event) {
-    event.preventDefault();
-    const wholeHours = Number(hours || 0);
-    const extraMinutes = Number(minutes || 0);
-    if (!Number.isInteger(wholeHours) || wholeHours < 0 || !Number.isInteger(extraMinutes) || extraMinutes < 0 || extraMinutes > 59 || (wholeHours === 0 && extraMinutes === 0) || wholeHours + extraMinutes / 60 > 1000) {
-      setError("Enter a valid duration: hours and 0–59 minutes, with a total greater than zero.");
-      return;
-    }
-    setBusy(true); setError("");
-    try {
-      const payload = { jobId: job.id, date, durationHours: wholeHours + extraMinutes / 60, notes };
-      if (editingEntry) await onUpdateTimeEntry(editingEntry.id, payload);
-      else await onCreateTimeEntry(payload);
-      setFormOpen(false); setEditingEntry(null); setHours("0"); setMinutes("0"); setNotes("");
-    } catch (err) { setError(err.message || "Could not save the time entry."); }
-    finally { setBusy(false); }
-  }
-
-  async function confirmDeleteEntry() {
-    if (!pendingDeleteEntry) return;
-    setBusy(true); setError("");
-    try {
-      await onDeleteTimeEntry(pendingDeleteEntry.id);
-      if (editingEntry?.id === pendingDeleteEntry.id) {
-        setFormOpen(false);
-        setEditingEntry(null);
-      }
-      setPendingDeleteEntry(null);
-    } catch (err) {
-      setError(err.message || "Could not delete the time entry.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return <div style={{ display: "contents" }}>
-    <button
-      type="button"
-      onClick={() => setTimePanelOpen((value) => !value)}
-      aria-expanded={timePanelOpen}
-      style={{ ...smallActionButton, ...jobActionButtonStyle, width: "auto", margin: 0, borderColor: timePanelOpen ? CYAN : BORDER, color: timePanelOpen ? CYAN : undefined, background: timePanelOpen ? "rgba(0,180,219,.10)" : undefined }}
-    >
-      {timePanelOpen ? "Hide time" : `Time${jobTimer ? " · Running" : totalSeconds > 0 ? ` · ${duration(totalSeconds)}` : ""}`}
-    </button>
-
-    {timePanelOpen && <div style={{ width: "100%", flex: "1 1 100%", minWidth: 0, marginTop: 7, padding: 10, borderRadius: 10, border: "1px solid " + BORDER, background: "rgba(255,255,255,.025)" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <button type="button" disabled={busy || (!jobTimer && Boolean(activeTimer))} onClick={toggleTimer} style={{ ...(jobTimer ? secondaryButton : primaryButton), ...(jobTimer ? { background: "rgba(190,65,75,.14)", border: "1px solid rgba(220,105,115,.42)", color: "#E6A0A6" } : {}), width: "auto", margin: 0, ...jobActionButtonStyle, fontSize: 12, opacity: busy || (!jobTimer && Boolean(activeTimer)) ? .5 : 1 }}>{busy ? (jobTimer ? "Stopping…" : "Starting…") : jobTimer ? "■ Stop timer" : "▶ Start timer"}</button>
-        <button type="button" disabled={busy || Boolean(activeTimer)} onClick={() => formOpen && !editingEntry ? setFormOpen(false) : openNewEntry()} style={{ ...secondaryButton, width: "auto", margin: 0, ...jobActionButtonStyle, fontSize: 12, opacity: busy || activeTimer ? .55 : 1 }}>＋ Add time</button>
-        <span style={{ ...smallText, fontSize: 11, marginLeft: "auto" }}>{jobTimer ? `● RUNNING · ${duration(Math.max(0, Math.round((now - new Date(jobTimer.startedAt).getTime()) / 1000)))}` : `${duration(totalSeconds)} recorded`}</span>
-        {(timeEntries || []).length > 0 && <button type="button" onClick={() => setShowEntries((value) => !value)} style={{ ...smallActionButton, ...jobActionButtonStyle, width: "auto", fontSize: 11 }}>{showEntries ? "Hide entries" : `Time entries (${timeEntries.length})`}</button>}
-      </div>
-      {activeTimer && !jobTimer && <p style={{ ...smallText, margin: "7px 0 0" }}>A timer is already running on another job. Stop it before recording more time.</p>}
-      {formOpen && <form onSubmit={saveTime} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))", gap: 9, marginTop: 10, paddingTop: 10, borderTop: "1px solid " + BORDER }}>
-        <strong style={{ gridColumn: "1 / -1", fontSize: 13 }}>{editingEntry ? "Edit time entry" : "Add time manually"}</strong>
-        <label style={fieldStyle}>Date<input required type="date" value={date} onChange={(event) => setDate(event.target.value)} style={inputStyle} /></label>
-        <label style={fieldStyle}>Hours<input type="number" min="0" max="1000" step="1" value={hours} onChange={(event) => setHours(event.target.value)} placeholder="0" style={inputStyle} /></label>
-        <label style={fieldStyle}>Minutes<input type="number" min="0" max="59" step="1" value={minutes} onChange={(event) => setMinutes(event.target.value)} placeholder="0" style={inputStyle} /></label>
-        <label style={{ ...fieldStyle, gridColumn: "1 / -1" }}>Notes<textarea rows={2} maxLength={500} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="What work was completed?" style={{ ...inputStyle, minHeight: 54 }} /></label>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", gridColumn: "1 / -1" }}><button type="submit" disabled={busy} style={{ ...primaryButton, width: "auto", margin: 0 }}>{busy ? "Saving…" : editingEntry ? "Save changes" : "Save time"}</button><button type="button" disabled={busy} onClick={() => { setFormOpen(false); setEditingEntry(null); }} style={{ ...secondaryButton, width: "auto", margin: 0 }}>Cancel</button><span style={{ ...smallText, alignSelf: "center" }}>Rate applied: {effectiveRate == null ? "Not set" : money(effectiveRate) + "/hr"}</span></div>
-      </form>}
-      {showEntries && (timeEntries || []).length > 0 && <div style={{ marginTop: 10, paddingTop: 9, borderTop: "1px solid " + BORDER }}>
-        <div style={{ ...smallText, fontWeight: 800, marginBottom: 7 }}>RECORDED TIME · EDIT OR DELETE</div>
-        <div style={{ display: "grid", gap: 6 }}>
-          {(timeEntries || []).slice().sort((a, b) => String(b.date || b.startedAt || "").localeCompare(String(a.date || a.startedAt || ""))).map((entry) => {
-            const entryHours = Number(entry.durationSeconds || 0) / 3600;
-            return <div key={entry.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", padding: "8px 9px", borderRadius: 8, border: "1px solid rgba(255,255,255,.09)", background: "rgba(255,255,255,.025)" }}>
-              <div style={{ minWidth: 0, flex: "1 1 180px" }}><strong style={{ fontSize: 12 }}>{entry.date || entry.startedAt?.slice(0, 10) || "Timer entry"} · {entry.stoppedAt ? `${entryHours.toFixed(2)} hrs` : "Running"}</strong>{entry.notes && <div style={{ ...smallText, marginTop: 2 }}>{entry.notes}</div>}</div>
-              <div style={{ display: "flex", gap: 6 }}><button type="button" disabled={busy || !entry.stoppedAt} onClick={() => openEditEntry(entry)} style={{ ...smallActionButton, width: "auto" }}>Edit</button><button type="button" disabled={busy || !entry.stoppedAt} onClick={() => setPendingDeleteEntry(entry)} style={{ ...smallDangerButton, width: "auto" }}>Delete</button></div>
-            </div>;
-          })}
-        </div>
-      </div>}
-      {error && <p role="alert" style={{ ...smallText, color: "#FCA5A5", margin: "7px 0 0" }}>{error}</p>}
-    </div>}
-    {pendingDeleteEntry && <BizziBuddiConfirmDialog
-      title="Delete time entry?"
-      message={`Delete the ${pendingDeleteEntry.date || pendingDeleteEntry.startedAt?.slice(0, 10) || "selected"} time entry (${(Number(pendingDeleteEntry.durationSeconds || 0) / 3600).toFixed(2)} hours)? This cannot be undone.`}
-      onCancel={() => setPendingDeleteEntry(null)}
-      onConfirm={confirmDeleteEntry}
-      busy={busy}
-    />}
-  </div>;
-}
-
 function JobPhotosPanel({ job }) {
   const [photos, setPhotos] = useState([]);
   const [category, setCategory] = useState("During");
@@ -6829,8 +6662,15 @@ function JobPhotosPanel({ job }) {
   </div>;
 }
 
-function IndividualJobWorkspace({ job, account, timeEntries, allTimeEntries, onStartTimer, onStopTimer, onCreateTimeEntry, onUpdateTimeEntry, onDeleteTimeEntry, onEditJob, onOpenProduction }) {
-  const [tab, setTab] = useState("overview");
+function IndividualJobWorkspace({ job, account, financeProps = {}, productionRecords = [], templates = [], onSaveProduction, onCreateTemplate, onUpdateTemplate, onDeleteTemplate, timeEntries, allTimeEntries, onStartTimer, onStopTimer, onCreateTimeEntry, onUpdateTimeEntry, onDeleteTimeEntry, onEditJob, onDeleteJob, onOpenProduction, onToggleTimeline, onCloseJob, initialTab = "overview", timeline, timelineLoading, timelineOpen, onOpenJob }) {
+  const [tab, setTab] = useState(initialTab);
+  const [financeAction, setFinanceAction] = useState("");
+  const financeJobs = useMemo(() => [job], [job]);
+  const openFinanceTab = (nextTab, action = "") => {
+    setFinanceAction(action);
+    setTab(nextTab);
+  };
+  useEffect(() => { setTab(initialTab || "overview"); setFinanceAction(""); }, [job.id, initialTab]);
   const [now, setNow] = useState(Date.now());
   const [formOpen, setFormOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState(null);
@@ -6841,6 +6681,7 @@ function IndividualJobWorkspace({ job, account, timeEntries, allTimeEntries, onS
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [pendingDeleteEntry, setPendingDeleteEntry] = useState(null);
+  const [moreActionsOpen, setMoreActionsOpen] = useState(false);
   const activeTimer = (allTimeEntries || []).find((entry) => !entry.stoppedAt) || null;
   const jobTimer = timeEntries.find((entry) => !entry.stoppedAt) || null;
   const elapsedFor = (entry) => entry.stoppedAt ? Number(entry.durationSeconds || 0) : Math.max(0, Math.round((now - new Date(entry.startedAt).getTime()) / 1000));
@@ -6894,28 +6735,182 @@ function IndividualJobWorkspace({ job, account, timeEntries, allTimeEntries, onS
     }
   }
 
-  return <section style={{ border: "1px solid " + BORDER, borderRadius: 13, background: "rgba(3,17,30,.55)", overflow: "hidden" }}>
-    <nav aria-label="Job workspace" style={{ display: "flex", gap: 4, overflowX: "auto", padding: 8, borderBottom: "1px solid " + BORDER }}>
-      {[ ["overview", "Overview"], ["photos", "Photos"], ["time", "Time & Labour"] ].map(([key, label]) => <button key={key} type="button" onClick={() => setTab(key)} aria-current={tab === key ? "page" : undefined} style={{ ...smallActionButton, width: "auto", whiteSpace: "nowrap", borderColor: tab === key ? CYAN : BORDER, color: tab === key ? CYAN : MUTED, background: tab === key ? "rgba(0,180,219,.10)" : "transparent" }}>{label}</button>)}
+  async function toggleJobTimer() {
+    setBusy(true);
+    setError("");
+    try {
+      if (jobTimer) await onStopTimer(jobTimer.id);
+      else await onStartTimer(job.id);
+    } catch (err) {
+      setError(err.message || (jobTimer ? "Could not stop the timer." : "Could not start the timer."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openQuickTimeEntry() {
+    if (activeTimer) return;
+    setTab("time");
+    setEditingEntry(null);
+    setDate(new Date().toISOString().slice(0, 10));
+    setHours("0");
+    setMinutes("0");
+    setNotes("");
+    setFormOpen(true);
+    setError("");
+  }
+
+  function runMoreAction(action) {
+    setMoreActionsOpen(false);
+    action?.();
+  }
+
+  const dueLabel = job.dueDate ? new Date(job.dueDate + "T00:00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "Not set";
+  const progress = Math.max(0, Math.min(100, Number(job.productionProgress || 0)));
+
+  return <section style={{ border: "1px solid rgba(44,105,145,.72)", borderRadius: 16, background: "linear-gradient(145deg, rgba(13,38,60,.98), rgba(5,23,40,.98))", overflow: "hidden", boxShadow: "0 16px 38px rgba(0,0,0,.20)" }}>
+    <header className="bb-individual-job-header" style={{ padding: "12px 16px 11px", borderBottom: "1px solid " + BORDER, display: "grid", gridTemplateColumns: "minmax(0,1fr) repeat(3,minmax(76px,auto))", alignItems: "center", gap: 12 }}>
+      <div style={{ minWidth: 0 }}>
+        <button type="button" onClick={onCloseJob} style={{ display: "inline-flex", alignItems: "center", gap: 6, margin: "0 0 7px", padding: 0, border: 0, background: "transparent", color: CYAN, font: "inherit", fontSize: 11, fontWeight: 800, cursor: "pointer" }}>← Back to Jobs</button>
+        <h2 style={{ margin: 0, fontSize: 21, lineHeight: 1.2 }}>{job.title || "Untitled job"}</h2>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 4 }}><span style={{ color: MUTED, fontSize: 12 }}>{job.clientName || "Unassigned client"}</span><span style={jobStatus}>{job.status || "New"}</span></div>
+      </div>
+      <div style={{ borderLeft: "1px solid " + BORDER, paddingLeft: 12 }}><small style={{ color: MUTED, display: "block", fontSize: 10 }}>Due</small><strong style={{ fontSize: 12 }}>{dueLabel}</strong></div>
+      <div style={{ borderLeft: "1px solid " + BORDER, paddingLeft: 12, minWidth: 92 }}><small style={{ color: MUTED, display: "block", fontSize: 10 }}>Progress · {progress}%</small><div style={{ height: 5, borderRadius: 99, background: "rgba(255,255,255,.12)", overflow: "hidden", marginTop: 5 }}><div style={{ height: "100%", width: progress + "%", background: "linear-gradient(90deg,#00B4DB,#2674F5)", borderRadius: 99 }} /></div></div>
+      <div style={{ borderLeft: "1px solid " + BORDER, paddingLeft: 12 }}><small style={{ color: MUTED, display: "block", fontSize: 10 }}>Job charge</small><strong style={{ color: "#F36A9A", fontSize: 15 }}>{money(job.price)}</strong></div>
+    </header>
+    <style>{`
+      .bb-job-card-actions::-webkit-scrollbar { height: 4px; }
+      .bb-job-card-actions { scrollbar-width: thin; }
+      @media (max-width: 760px) {
+        .bb-individual-job-header { grid-template-columns: repeat(3,minmax(0,1fr)) !important; }
+        .bb-individual-job-header > div:first-child { grid-column: 1 / -1; }
+        .bb-individual-job-header > div:not(:first-child) { border-left: 0 !important; padding-left: 0 !important; }
+      }
+    `}</style>
+    <nav aria-label="Job workspace" style={{ display: "flex", flexWrap: "wrap", gap: 6, padding: 9, borderBottom: "1px solid " + BORDER }}>
+      {[["overview", "Overview"], ["payments", "Payments"], ["quotes", "Quotes"], ["invoices", "Invoices"], ["production", "Production"], ["time", "Time & Labour"], ["photos", "Photos"], ["timeline", "Timeline"]].map(([key, label]) => <button key={key} type="button" onClick={() => {
+        if (["payments", "quotes", "invoices"].includes(key)) {
+          openFinanceTab(key);
+          return;
+        }
+        if (key === "timeline") {
+          if (timelineOpen) {
+            onToggleTimeline?.();
+            setTab("overview");
+          } else {
+            onToggleTimeline?.();
+            setTab("timeline");
+          }
+        } else {
+          setTab(key);
+        }
+      }} aria-current={tab === key ? "page" : undefined} aria-expanded={key === "timeline" ? Boolean(timelineOpen) : undefined} style={{ ...smallActionButton, width: "auto", whiteSpace: "nowrap", borderColor: tab === key ? CYAN : BORDER, color: tab === key ? CYAN : MUTED, background: tab === key ? "rgba(0,180,219,.10)" : "transparent" }}>{label}</button>)}
     </nav>
+    <div className="bb-job-actions-container" style={{ padding: "11px 15px", borderBottom: "1px solid " + BORDER, background: "rgba(0,0,0,.10)" }}>
+      <div style={{ color: CYAN, fontSize: 10, fontWeight: 900, letterSpacing: ".1em", marginBottom: 8 }}>JOB ACTIONS</div>
+      <style>{`
+        .bb-job-actions-container { container-type: inline-size; }
+        .bb-job-actions-toolbar { display:flex; align-items:center; flex-wrap:nowrap; gap:7px; width:100%; min-width:0; }
+        .bb-job-action { display:inline-flex; align-items:center; justify-content:center; flex:1 1 0; min-width:0; min-height:38px; box-sizing:border-box; padding:8px 9px !important; font-size:11px !important; line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        .bb-job-action-time { flex:1.15 1 0; }
+        .bb-job-action-primary { border-color:rgba(37,99,235,.8) !important; background:linear-gradient(135deg,#2563EB,#1D4ED8) !important; color:#FFFFFF !important; }
+        .bb-job-action-more-wrap { position:relative; flex:0 0 auto; }
+        .bb-job-action-more { min-width:42px; padding-left:12px !important; padding-right:12px !important; font-size:17px !important; }
+        .bb-job-action-menu { position:absolute; z-index:40; top:calc(100% + 8px); right:0; width:205px; padding:7px; border:1px solid rgba(255,255,255,.16); border-radius:11px; background:#0B2238; box-shadow:0 14px 32px rgba(0,0,0,.38); display:grid; gap:4px; }
+        .bb-job-action-menu button { width:100%; min-height:36px; padding:8px 10px; border:0; border-radius:7px; background:transparent; color:#E7F0F8; text-align:left; font:inherit; font-size:12px; font-weight:600; cursor:pointer; }
+        .bb-job-action-menu button:hover, .bb-job-action-menu button:focus-visible { background:rgba(0,180,219,.12); outline:none; }
+        .bb-job-action-menu .bb-job-menu-danger { color:#FF8AA4; }
+        @container (max-width:850px) { .bb-job-action--payments, .bb-job-action--quote { display:none !important; } .bb-job-menu-item--payments, .bb-job-menu-item--quote { display:block !important; } }
+        @container (max-width:650px) { .bb-job-action--invoice, .bb-job-action--production { display:none !important; } .bb-job-menu-item--invoice, .bb-job-menu-item--production { display:block !important; } .bb-job-action { padding-left:6px !important; padding-right:6px !important; font-size:10px !important; } }
+        .bb-job-action-label { display:inline; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+        @container (max-width:430px) { .bb-job-actions-toolbar { gap:5px; } .bb-job-action { min-height:36px; font-size:10px !important; } .bb-job-action-label { display:none; } .bb-job-action-more { min-width:36px; padding-left:8px !important; padding-right:8px !important; } }
+      `}</style>
+      <div className="bb-job-actions-toolbar" aria-label="Job actions">
+        <button type="button" className="bb-job-action bb-job-action-time" aria-label={jobTimer ? "Stop timer" : "Start timer"} disabled={busy || (!jobTimer && Boolean(activeTimer))} title={jobTimer ? "Stop and save this timer" : activeTimer ? "Stop the active timer on the other job first." : "Start timing this job"} onClick={toggleJobTimer} style={{ ...smallActionButton, borderColor: jobTimer ? "rgba(220,105,115,.55)" : "rgba(37,99,235,.7)", background: jobTimer ? "rgba(190,65,75,.14)" : "rgba(37,99,235,.13)", color: jobTimer ? "#E6A0A6" : TEXT, opacity: busy || (!jobTimer && Boolean(activeTimer)) ? .5 : 1 }}><span aria-hidden="true">{jobTimer ? "■" : "▶"}</span><span className="bb-job-action-label"> {busy ? (jobTimer ? "Stopping…" : "Starting…") : jobTimer ? "Stop timer" : "Start timer"}</span></button>
+        <button type="button" className="bb-job-action" aria-label="Add time manually" title="Add time manually" disabled={busy || Boolean(activeTimer)} onClick={openQuickTimeEntry} style={{ ...smallActionButton, opacity: busy || activeTimer ? .5 : 1 }}><span aria-hidden="true">＋</span><span className="bb-job-action-label"> Add time</span></button>
+        <button type="button" className="bb-job-action bb-job-action-primary" aria-label="Add payment" title="Add payment" onClick={() => openFinanceTab("payments", "add-payment")} style={{ ...smallActionButton }}><span aria-hidden="true">＋</span><span className="bb-job-action-label"> Add payment</span></button>
+        <button type="button" className="bb-job-action bb-job-action--payments" onClick={() => openFinanceTab("payments")} style={smallActionButton}>Payments</button>
+        <button type="button" className="bb-job-action bb-job-action--invoice" onClick={() => openFinanceTab("invoices", "invoice")} style={smallActionButton}>Create invoice</button>
+        <button type="button" className="bb-job-action bb-job-action--quote" onClick={() => openFinanceTab("quotes", "quote")} style={smallActionButton}>Create quote</button>
+        <button type="button" className="bb-job-action bb-job-action--production" onClick={() => setTab("production")} style={smallActionButton}>Production</button>
+        <div className="bb-job-action-more-wrap">
+          <button type="button" className="bb-job-action bb-job-action-more" aria-label="More job actions" aria-haspopup="menu" aria-expanded={moreActionsOpen} onClick={() => setMoreActionsOpen((open) => !open)} style={{ ...smallActionButton, borderColor: moreActionsOpen ? CYAN : BORDER, color: moreActionsOpen ? CYAN : TEXT }}>⋯</button>
+          {moreActionsOpen && <div className="bb-job-action-menu" role="menu">
+            <button type="button" role="menuitem" className="bb-job-menu-item--payments" style={{ display: "none" }} onClick={() => runMoreAction(() => openFinanceTab("payments"))}>Payments</button>
+            <button type="button" role="menuitem" className="bb-job-menu-item--invoice" style={{ display: "none" }} onClick={() => runMoreAction(() => openFinanceTab("invoices", "invoice"))}>Create invoice</button>
+            <button type="button" role="menuitem" className="bb-job-menu-item--quote" style={{ display: "none" }} onClick={() => runMoreAction(() => openFinanceTab("quotes", "quote"))}>Create quote</button>
+            <button type="button" role="menuitem" className="bb-job-menu-item--production" style={{ display: "none" }} onClick={() => runMoreAction(() => setTab("production"))}>Production</button>
+            <button type="button" role="menuitem" onClick={() => runMoreAction(() => {
+              if (timelineOpen) {
+                onToggleTimeline?.();
+                setTab("overview");
+              } else {
+                onToggleTimeline?.();
+                setTab("timeline");
+              }
+            })}>{timelineOpen ? "Close timeline" : "View timeline"}</button>
+            <button type="button" role="menuitem" onClick={() => runMoreAction(onEditJob)}>Edit job</button>
+            <button type="button" role="menuitem" className="bb-job-menu-danger" onClick={() => runMoreAction(onDeleteJob)}>Delete job</button>
+          </div>}
+        </div>
+      </div>
+    </div>
     <div style={{ padding: 15 }}>
-      {tab === "overview" ? <>
-        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-          <div><small style={{ ...smallText, letterSpacing: ".08em" }}>JOB OVERVIEW</small><h3 style={{ margin: "5px 0", fontSize: 18 }}>{job.title || "Untitled job"}</h3><span style={smallText}>{job.clientName || "Unassigned client"}</span></div>
-          <button type="button" onClick={onEditJob} style={smallActionButton}>Edit job details</button>
-        </div>
-        {job.description && <p style={{ ...copyStyle, margin: "12px 0" }}>{job.description}</p>}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(145px,1fr))", gap: 10, marginTop: 12 }}>
-          <div style={jobMetaBadge}>Final job charge<strong style={{ display: "block", fontSize: 18, marginTop: 4 }}>{money(job.price)}</strong></div>
-          <div style={jobMetaBadge}>Labour value<strong style={{ display: "block", fontSize: 18, marginTop: 4 }}>{money(labourValue)}</strong></div>
-          <div style={jobMetaBadge}>Time recorded<strong style={{ display: "block", fontSize: 18, marginTop: 4 }}>{duration(totalSeconds)}</strong></div>
-        </div>
-        <p style={{ ...smallText, marginTop: 12 }}>The final job charge is independent of the calculated labour value. Editing the job charge will not change recorded time or labour costing.</p>
-        <button type="button" onClick={() => setTab("time")} style={{ ...primaryButton, maxWidth: 220, marginTop: 10 }}>Open Time & Labour →</button>
-      </> : tab === "photos" ? <JobPhotosPanel job={job} /> : <>
+      {tab === "production" ? <ProductionPanel
+        account={account}
+        jobs={[job]}
+        records={(productionRecords || []).filter((record) => String(record.jobId) === String(job.id))}
+        templates={templates}
+        timeEntries={timeEntries}
+        initialJobId={job.id}
+        onPlans={() => {}}
+        onSave={onSaveProduction}
+        onBack={() => setTab("overview")}
+        onCreateTemplate={onCreateTemplate}
+        onUpdateTemplate={onUpdateTemplate}
+        onDeleteTemplate={onDeleteTemplate}
+        onStartTimer={onStartTimer}
+        onStopTimer={onStopTimer}
+        onCreateTimeEntry={onCreateTimeEntry}
+        onUpdateTimeEntry={onUpdateTimeEntry}
+        onDeleteTimeEntry={onDeleteTimeEntry}
+      /> : ["payments", "quotes", "invoices"].includes(tab) ? <FinancePanel
+        key={`${job.id}-${tab}-${financeAction}`}
+        {...financeProps}
+        account={account}
+        invoices={(financeProps.invoices || []).filter((invoice) => String(invoice.jobId || "") === String(job.id))}
+        jobs={financeJobs}
+        jobPayments={(financeProps.jobPayments || []).filter((payment) => String(payment.jobId || "") === String(job.id))}
+        people={(financeProps.people || []).filter((person) => String(person.id) === String(job.personId || job.clientId || ""))}
+        automationEvents={financeProps.automationEvents || []}
+        timeEntries={timeEntries}
+        initialJobId={job.id}
+        initialFinanceAction={financeAction}
+        jobScoped
+        jobFinanceTab={tab}
+        onExpensesChange={undefined}
+        onPlans={() => {}}
+        onBack={() => openFinanceTab("overview")}
+      /> : tab === "overview" ? <>
+        <section style={{ border: "1px solid " + BORDER, borderRadius: 12, padding: 18, background: "rgba(255,255,255,.025)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}><h3 style={{ margin: 0, fontSize: 17 }}>Job details</h3><span style={{ ...smallText, fontSize: 11 }}>JOB OVERVIEW</span></div>
+          <p style={{ ...copyStyle, margin: "12px 0 0" }}>{job.description || "No job description has been added."}</p>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(145px,1fr))", gap: 9, marginTop: 15 }}>
+            <div style={jobMetaBadge}>Final job charge<strong style={{ display: "block", fontSize: 17, marginTop: 4 }}>{money(job.price)}</strong></div>
+            <div style={jobMetaBadge}>Labour value<strong style={{ display: "block", fontSize: 17, marginTop: 4 }}>{money(labourValue)}</strong></div>
+            <div style={jobMetaBadge}>Time recorded<strong style={{ display: "block", fontSize: 17, marginTop: 4 }}>{duration(totalSeconds)}</strong></div>
+          </div>
+          <p style={{ ...smallText, margin: "13px 0 0" }}>The final job charge is independent of calculated labour value. Recorded time and labour costing remain available in Time & Labour.</p>
+        </section>
+      </> : tab === "photos" ? <JobPhotosPanel job={job} /> : tab === "timeline" ? <section style={{ border: "1px solid " + BORDER, borderRadius: 12, padding: 16, background: "rgba(255,255,255,.025)" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}><div><small style={{ ...smallText, letterSpacing: ".08em" }}>JOB HISTORY</small><h3 style={{ margin: "5px 0 0", fontSize: 18 }}>Timeline</h3></div><button type="button" onClick={() => { onToggleTimeline?.(); setTab("overview"); }} style={smallActionButton}>Close timeline ✕</button></div>
+        {timelineLoading ? <p style={smallText}>Loading job history…</p> : (timeline || []).length ? <div style={{ display: "grid", gap: 8, marginTop: 12 }}>{timeline.map((item) => <article key={item.id} style={jobTimelineItem}><div style={{ display: "grid", gridTemplateColumns: "92px minmax(0,1fr)", gap: 8 }}><span style={{ color: MUTED, fontSize: 10, fontWeight: 700 }}>{formatTimelineDate(item.date)}</span><div><strong style={{ display: "block", fontSize: 12 }}>{item.label}</strong><span style={{ color: MUTED, fontSize: 11 }}>{item.detail}</span>{item.jobId && <button type="button" onClick={() => onOpenJob?.(item.jobId)} style={{ ...smallActionButton, width: "auto", marginTop: 6 }}>Open job</button>}</div></div></article>)}</div> : <p style={smallText}>No timeline events recorded yet.</p>}
+      </section> : <>
+
         <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
           <div><small style={{ ...smallText, letterSpacing: ".08em" }}>TIME & LABOUR</small><h3 style={{ margin: "5px 0", fontSize: 18 }}>Track work on this job</h3><span style={smallText}>Rate applied to new entries: {effectiveRate == null ? "Not set" : money(effectiveRate) + "/hr"}</span></div>
-          <button type="button" onClick={onOpenProduction} style={smallActionButton}>Production overview</button>
+          <button type="button" onClick={() => setTab("production")} style={smallActionButton}>Production overview</button>
         </div>
         <div aria-label="Time and labour actions" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 14, padding: 11, borderRadius: 10, background: "rgba(255,255,255,.035)", border: "1px solid " + BORDER }}>
           <button type="button" disabled={busy || (!jobTimer && Boolean(activeTimer))} title={jobTimer ? "Stop and save this timer" : activeTimer ? "Stop the active timer on the other job first." : "Start timing this job"} onClick={async () => { setBusy(true); setError(""); try { if (jobTimer) await onStopTimer(jobTimer.id); else await onStartTimer(job.id); } catch (err) { setError(err.message || (jobTimer ? "Could not stop timer." : "Could not start timer.")); } finally { setBusy(false); } }} style={{ ...(jobTimer ? secondaryButton : primaryButton), ...(jobTimer ? { background: "rgba(190, 65, 75, .16)", border: "1px solid rgba(220, 105, 115, .48)", color: "#E6A0A6" } : {}), width: "auto", margin: 0, opacity: busy || (!jobTimer && Boolean(activeTimer)) ? .5 : 1 }}>{busy ? (jobTimer ? "Stopping…" : "Starting…") : jobTimer ? "■ Stop timer" : "▶ Start timer"}</button>
@@ -9476,7 +9471,7 @@ function ReportsPanel({ account, onPlans, onBack }) {
   );
 }
 
-function FinancePanel({ account, invoices, jobs, jobPayments, people, automationEvents, timeEntries = [], initialInvoiceId, initialExpenseId, onExpensesChange, onPlans, onAddInvoice, onUpdateInvoice, onDeleteInvoice, onIssueInvoice, onRecordPayment, onUpdatePayment, onDeletePayment, onRecordJobPayment, onUpdateJobPayment, onDeleteJobPayment, onMarkPaid, onBack }) {
+function FinancePanel({ account, invoices, jobs, jobPayments, people, automationEvents, timeEntries = [], initialInvoiceId, initialExpenseId, initialJobId, initialFinanceAction, jobScoped = false, jobFinanceTab = "", onExpensesChange, onPlans, onAddInvoice, onUpdateInvoice, onDeleteInvoice, onIssueInvoice, onRecordPayment, onUpdatePayment, onDeletePayment, onRecordJobPayment, onUpdateJobPayment, onDeleteJobPayment, onMarkPaid, onBack }) {
   const [showForm, setShowForm] = useState(false);
   const createInvoiceFormRef = useRef(null);
   const [editingInvoiceId, setEditingInvoiceId] = useState("");
@@ -9596,6 +9591,9 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
   }
 
   useEffect(() => { loadQuotes(); }, []);
+  const visibleQuotes = jobScoped
+    ? quotes.filter((quote) => String(quote.jobId || "") === String(initialJobId || ""))
+    : quotes;
 
   function startNewQuote() {
     setQuoteError("");
@@ -9609,8 +9607,8 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
       showQuantity: false,
       showRate: false,
       status: "Draft",
-      personId: "",
-      jobId: "",
+      personId: jobScoped ? (jobs[0]?.personId || jobs[0]?.clientId || people[0]?.id || "") : "",
+      jobId: jobScoped ? (initialJobId || "") : "",
       description: "",
       notes: "",
       lineItems: [{ id: `line-${Date.now()}`, description: "", quantity: 1, rate: Number(account?.defaultHourlyRate) || 0, lineTotal: 0 }],
@@ -9897,7 +9895,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
   }, [invoices]);
 
   useEffect(() => {
-    if (!available) return undefined;
+    if (!available || jobScoped) return undefined;
 
     let active = true;
 
@@ -9914,15 +9912,15 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
     return () => {
       active = false;
     };
-  }, [available]);
+  }, [available, jobScoped]);
 
   function startCreateInvoice() {
     setError("");
     setCreateInvoiceError("");
     setInvoiceSuccess(null);
     setInvoiceLineItems([{ id: `invoice-line-${Date.now()}`, description: "", quantity: 1, rate: positiveDefaultInvoiceRate, lineTotal: 0 }]);
-    setSelectedInvoicePersonId("");
-    setSelectedInvoiceJobId("");
+    setSelectedInvoicePersonId(jobScoped ? (jobs[0]?.personId || jobs[0]?.clientId || people[0]?.id || "") : "");
+    setSelectedInvoiceJobId(jobScoped ? (initialJobId || "") : "");
     setShowForm(true);
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
@@ -9944,7 +9942,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
 
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
-    const personId = String(form.get("personId") || "");
+    const personId = String(jobScoped ? selectedInvoicePersonId : form.get("personId") || "");
     const lineItems = invoiceLineItems.map(({ id, ...item }) => ({ ...item, description: String(item.description || "").trim(), quantity: Number(item.quantity), rate: Number(item.rate), lineTotal: item.lineTotalOverride !== undefined && item.lineTotalOverride !== "" ? Number(item.lineTotalOverride) : Math.round(Number(item.quantity) * Number(item.rate) * 100) / 100 }));
     const invalidLines = !lineItems.length || lineItems.some((item) => !item.description || !Number.isFinite(item.quantity) || item.quantity <= 0 || !Number.isFinite(item.rate) || item.rate <= 0);
     if (invalidLines) {
@@ -10233,6 +10231,35 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
       });
     });
   }
+
+  useEffect(() => {
+    if (!initialJobId || !initialFinanceAction) return;
+    const linkedJob = jobs.find((job) => String(job.id) === String(initialJobId));
+    if (!linkedJob) return;
+
+    if (initialFinanceAction === "add-payment") {
+      startAddJobPayment(initialJobId);
+      return;
+    }
+
+    if (initialFinanceAction === "manage-payments") {
+      window.requestAnimationFrame(() => {
+        document.getElementById("finance-payments")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+      return;
+    }
+
+    if (initialFinanceAction === "invoice") {
+      startCreateInvoice();
+      setSelectedInvoicePersonId(linkedJob.personId || linkedJob.clientId || "");
+      setSelectedInvoiceJobId(initialJobId);
+      return;
+    }
+
+    if (initialFinanceAction === "quote") {
+      startNewQuote();
+    }
+  }, [initialJobId, initialFinanceAction, jobs]);
 
   function startEditJobPayment(payment) {
     setError("");
@@ -10957,14 +10984,14 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
         </section>
       </div>
     )}
-    <button type="button" onClick={onBack} style={textButton}>← Back to business</button>
-    <div style={{ marginTop: 22 }}>
+    {!jobScoped && <button type="button" onClick={onBack} style={textButton}>← Back to business</button>}
+    <div style={{ marginTop: 22, display: jobScoped ? "none" : undefined }}>
       <p style={eyebrowStyle}>FINANCE</p>
       <h2 style={sectionHeading}>Your finances.</h2>
       <p style={copyStyle}>Manage invoices, record payments against jobs and keep track of money received. Your financial records are stored with your BizziBuddi account.</p>
     </div>
     {error && <p role="alert" aria-live="assertive" style={{ margin: "12px 0 0", padding: "11px 14px", border: "1px solid rgba(239,68,68,.5)", borderRadius: 9, background: "rgba(239,68,68,.12)", color: "#FFB0B0", fontWeight: 700 }}>{error}</p>}
-    <div style={financeSummary}>
+    <div style={{ ...financeSummary, display: jobScoped ? "none" : undefined }}>
       <div>
         <small style={smallText}>OUTSTANDING</small>
         <strong style={{ display: "block", marginTop: 7, fontSize: 24 }}>{formatCurrency(outstanding)}</strong>
@@ -10992,6 +11019,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
     <section
       id="finance-revenue"
       style={{
+        display: jobScoped ? "none" : undefined,
         marginTop: 24,
         padding: 18,
         border: "1px solid " + BORDER,
@@ -11084,25 +11112,26 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
     <section
       id="finance-payments"
       style={{
-        marginTop: 18,
-        padding: 18,
+        display: jobScoped && jobFinanceTab !== "payments" ? "none" : undefined,
+        marginTop: 12,
+        padding: 12,
         border: "1px solid " + BORDER,
         borderRadius: 12,
         background: "rgba(0,180,219,.035)",
         scrollMarginTop: 132,
       }}
     >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
-        <div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <div style={{ minWidth: 0 }}>
           <small style={smallText}>JOB PAYMENTS</small>
-          <h3 style={{ margin: "5px 0 0", fontSize: 20 }}>Payments against jobs.</h3>
-          <p style={{ ...copyStyle, margin: "5px 0 0", fontSize: 11 }}>
+          <h3 style={{ margin: "3px 0 0", fontSize: 17 }}>Payments against jobs.</h3>
+          {!jobScoped && <p style={{ ...copyStyle, margin: "4px 0 0", fontSize: 10 }}>
             Record deposits, part payments, final payments and refunds directly against a job when they are not allocated to an invoice. Do not record the same transaction in both places.
-          </p>
+          </p>}
         </div>
         <button
           type="button"
-          onClick={() => startAddJobPayment()}
+          onClick={() => startAddJobPayment(jobScoped ? initialJobId : "")}
           disabled={saving || jobs.length === 0}
           style={{ ...smallActionButton, opacity: saving || jobs.length === 0 ? 0.6 : 1 }}
         >
@@ -11110,14 +11139,14 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
         </button>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginTop: 15 }}>
-        <div style={{ padding: "12px 14px", borderRadius: 10, border: "1px solid rgba(255,255,255,.10)", background: "rgba(255,255,255,.025)" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8, marginTop: 10 }}>
+        <div style={{ padding: "8px 10px", borderRadius: 10, border: "1px solid rgba(255,255,255,.10)", background: "rgba(255,255,255,.025)" }}>
           <small style={{ ...smallText, fontSize: 9 }}>JOB PAYMENT RECORDS</small>
-          <strong style={{ display: "block", marginTop: 6, fontSize: 19 }}>{jobPayments.length}</strong>
+          <strong style={{ display: "block", marginTop: 3, fontSize: 17 }}>{jobPayments.length}</strong>
         </div>
-        <div style={{ padding: "12px 14px", borderRadius: 10, border: "1px solid rgba(255,255,255,.10)", background: "rgba(255,255,255,.025)" }}>
+        <div style={{ padding: "8px 10px", borderRadius: 10, border: "1px solid rgba(255,255,255,.10)", background: "rgba(255,255,255,.025)" }}>
           <small style={{ ...smallText, fontSize: 9 }}>NET RECEIVED AGAINST JOBS</small>
-          <strong style={{ display: "block", marginTop: 6, fontSize: 19 }}>{formatCurrency(jobPaymentNetReceived)}</strong>
+          <strong style={{ display: "block", marginTop: 3, fontSize: 17 }}>{formatCurrency(jobPaymentNetReceived)}</strong>
         </div>
       </div>
 
@@ -11243,7 +11272,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
       )}
 
       {jobPayments.length > 0 ? (
-        <div style={{ display: "grid", gap: 7, marginTop: 15 }}>
+        <div style={{ display: "grid", gap: 4, marginTop: 9 }}>
           {jobPayments.map((payment) => (
             <div
               key={payment.id}
@@ -11251,8 +11280,8 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
                 display: "grid",
                 gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
                 alignItems: "center",
-                gap: 10,
-                padding: "10px 0",
+                gap: 8,
+                padding: "7px 0",
                 borderTop: "1px solid rgba(255,255,255,.07)",
               }}
             >
@@ -11290,7 +11319,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
       )}
 
       {jobPaymentActivity.length > 0 && (
-        <div style={{ marginTop: 17, paddingTop: 13, borderTop: "1px solid rgba(255,255,255,.09)" }}>
+        <div style={{ marginTop: 10, paddingTop: 9, borderTop: "1px solid rgba(255,255,255,.09)" }}>
           <small style={smallText}>JOB PAYMENT ACTIVITY</small>
           <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
             {jobPaymentActivity.map((event) => (
@@ -11299,7 +11328,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
                   <strong style={{ fontSize: 12 }}>{event.title}</strong>
                   <span style={{ ...smallText, fontSize: 10 }}>{formatPaymentActivityDate(event.createdAt)}</span>
                 </div>
-                <p style={{ ...copyStyle, margin: "4px 0 0", fontSize: 11 }}>{event.detail}</p>
+                <p style={{ ...copyStyle, margin: "4px 0 0", fontSize: 11 }}>{String(event.detail || "").replaceAll("Â·", "·").replaceAll("â€“", "–").replaceAll("â€”", "—")}</p>
               </div>
             ))}
           </div>
@@ -11310,6 +11339,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
     <section
       id="finance-cashflow"
       style={{
+        display: jobScoped ? "none" : undefined,
         marginTop: 18,
         padding: 18,
         border: "1px solid " + BORDER,
@@ -11390,6 +11420,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
     <section
       id="finance-expenses"
       style={{
+        display: jobScoped ? "none" : undefined,
         marginTop: 18,
         padding: 18,
         border: "1px solid " + BORDER,
@@ -11605,6 +11636,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
 
     <section
       style={{
+        display: jobScoped ? "none" : undefined,
         marginTop: 18,
         padding: 18,
         border: "1px solid " + BORDER,
@@ -11790,6 +11822,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
     <section
       id="finance-reporting"
       style={{
+        display: jobScoped ? "none" : undefined,
         marginTop: 18,
         padding: 18,
         border: "1px solid " + BORDER,
@@ -12085,7 +12118,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
     <section
       id="finance-quotes"
       aria-labelledby="finance-quotes-heading"
-      style={{ marginTop: 24, paddingBottom: 24, scrollMarginTop: 124 }}
+      style={{ display: jobScoped && jobFinanceTab !== "quotes" ? "none" : undefined, marginTop: 24, paddingBottom: 24, scrollMarginTop: 124 }}
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
         <div>
@@ -12106,8 +12139,8 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
             <label style={fieldStyle}>Quote number<input required value={quoteForm.number} onChange={(event) => setQuoteForm((current) => ({ ...current, number: event.target.value }))} style={inputStyle} /></label>
-            <label style={fieldStyle}>Client<select required value={quoteForm.personId} onChange={(event) => setQuoteForm((current) => ({ ...current, personId: event.target.value, jobId: "" }))} style={inputStyle}><option value="">Select client</option>{people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
-            <label style={fieldStyle}>Related job<select value={quoteForm.jobId} onChange={(event) => setQuoteForm((current) => ({ ...current, jobId: event.target.value }))} style={inputStyle}><option value="">No job linked</option>{jobs.filter((job) => !quoteForm.personId || String(job.personId || job.clientId) === String(quoteForm.personId)).map((job) => <option key={job.id} value={job.id}>{job.title || job.name || "Job"}</option>)}</select></label>
+            <label style={fieldStyle}>Client<select required value={quoteForm.personId} onChange={(event) => setQuoteForm((current) => ({ ...current, personId: event.target.value, jobId: "" }))} disabled={jobScoped} style={inputStyle}><option value="">Select client</option>{people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
+            <label style={fieldStyle}>Related job<select value={quoteForm.jobId} onChange={(event) => setQuoteForm((current) => ({ ...current, jobId: event.target.value }))} disabled={jobScoped} style={inputStyle}><option value="">No job linked</option>{jobs.filter((job) => !quoteForm.personId || String(job.personId || job.clientId) === String(quoteForm.personId)).map((job) => <option key={job.id} value={job.id}>{job.title || job.name || "Job"}</option>)}</select></label>
             <label style={fieldStyle}>Issue date<input required type="date" value={quoteForm.issueDate} onChange={(event) => setQuoteForm((current) => ({ ...current, issueDate: event.target.value }))} style={inputStyle} /></label>
             <label style={fieldStyle}>Quote expiry<select value={quoteForm.expiryMode || "days"} onChange={(event) => setQuoteForm((current) => ({ ...current, expiryMode: event.target.value }))} style={inputStyle}><option value="days">After a number of days</option><option value="manual">Specific date</option><option value="none">No expiry</option></select></label>{quoteForm.expiryMode === "days" && <label style={fieldStyle}>Expires after (days)<input type="number" min="0" max="3650" value={quoteForm.expiryDays ?? 14} onChange={(event) => setQuoteForm((current) => ({ ...current, expiryDays: Number(event.target.value) }))} style={inputStyle} /></label>}{quoteForm.expiryMode === "manual" && <label style={fieldStyle}>Expiry date<input type="date" value={quoteForm.validUntil || ""} onChange={(event) => setQuoteForm((current) => ({ ...current, validUntil: event.target.value }))} style={inputStyle} /></label>}
             <label style={fieldStyle}>Status<select value={quoteForm.status} onChange={(event) => setQuoteForm((current) => ({ ...current, status: event.target.value }))} style={inputStyle}>{["Draft", "Sent", "Accepted", "Declined", "Expired"].map((status) => <option key={status} value={status}>{status}</option>)}</select></label>
@@ -12176,9 +12209,9 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
         </form>
       )}
 
-      {quotesLoading ? <p style={copyStyle}>Loading quotes…</p> : quotes.length === 0 ? <div style={{ ...invoiceCard, textAlign: "center", padding: 24 }}><strong>No quotes yet.</strong><p style={{ ...copyStyle, marginBottom: 0 }}>Create a quote to prepare pricing for a client. Saving a quote will not create or change an invoice.</p></div> : (
+      {quotesLoading ? <p style={copyStyle}>Loading quotes…</p> : visibleQuotes.length === 0 ? <div style={{ ...invoiceCard, textAlign: "center", padding: 24 }}><strong>No quotes yet.</strong><p style={{ ...copyStyle, marginBottom: 0 }}>Create a quote to prepare pricing for a client. Saving a quote will not create or change an invoice.</p></div> : (
         <div style={{ display: "grid", gap: 10 }}>
-          {quotes.map((quote) => {
+          {visibleQuotes.map((quote) => {
             const client = people.find((person) => String(person.id) === String(quote.personId || quote.clientId));
             const job = jobs.find((item) => String(item.id) === String(quote.jobId));
             return <article key={quote.id} style={invoiceCard}>
@@ -12198,6 +12231,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
       id="finance-invoices"
       aria-labelledby="finance-invoices-heading"
       style={{
+        display: jobScoped && jobFinanceTab !== "invoices" ? "none" : undefined,
         marginTop: 24,
         minHeight: 0,
         paddingBottom: 24,
@@ -12219,7 +12253,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
 
           <label style={fieldStyle}>
             Client
-            <select required name="personId" value={selectedInvoicePersonId} onChange={(event) => { setSelectedInvoicePersonId(event.target.value); setSelectedInvoiceJobId(""); }} style={inputStyle}>
+            <select required name="personId" value={selectedInvoicePersonId} onChange={(event) => { setSelectedInvoicePersonId(event.target.value); setSelectedInvoiceJobId(""); }} disabled={jobScoped} style={inputStyle}>
               <option value="" disabled>Select a person</option>
               {people.map((person) => (
                 <option key={person.id} value={person.id}>{person.name}</option>
@@ -12230,7 +12264,7 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
 
           <label style={fieldStyle}>
             Related job (optional)
-            <select name="jobId" value={selectedInvoiceJobId} onChange={(event) => setSelectedInvoiceJobId(event.target.value)} style={inputStyle}>
+            <select name="jobId" value={selectedInvoiceJobId} onChange={(event) => setSelectedInvoiceJobId(event.target.value)} disabled={jobScoped} style={inputStyle}>
               <option value="">No job linked</option>
               {jobs.filter((job) => !selectedInvoicePersonId || job.personId === selectedInvoicePersonId).map((job) => (
                 <option key={job.id} value={job.id}>{job.title || "Untitled job"}</option>
@@ -12817,13 +12851,13 @@ function FinancePanel({ account, invoices, jobs, jobPayments, people, automation
                 <strong style={{ display: "block", marginBottom: 10 }}>EDIT INVOICE {invoice.number}</strong>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
                   <label style={fieldStyle}>Person
-                    <select value={editingInvoiceForm.personId} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, personId: event.target.value }))} required disabled={saving} style={inputStyle}>
+                    <select value={editingInvoiceForm.personId} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, personId: event.target.value }))} required disabled={saving || jobScoped} style={inputStyle}>
                       <option value="">Select person</option>
                       {people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
                     </select>
                   </label>
                   <label style={fieldStyle}>Related job
-                    <select value={editingInvoiceForm.jobId || ""} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, jobId: event.target.value }))} disabled={saving} style={inputStyle}>
+                    <select value={editingInvoiceForm.jobId || ""} onChange={(event) => setEditingInvoiceForm((current) => ({ ...current, jobId: event.target.value }))} disabled={saving || jobScoped} style={inputStyle}>
                       <option value="">No job linked</option>
                       {jobs.filter((job) => !editingInvoiceForm.personId || job.personId === editingInvoiceForm.personId).map((job) => <option key={job.id} value={job.id}>{job.title || "Untitled job"}</option>)}
                     </select>

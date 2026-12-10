@@ -37,6 +37,7 @@ export default function JobEditor({
   onSave,
   onDelete,
   onCancel,
+  onFinanceAction,
 }) {
   const [activeTab, setActiveTab] =
     useState("Overview");
@@ -732,6 +733,13 @@ export default function JobEditor({
               {saveFeedback.message}
             </div>
           )}
+        </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, margin: "0 0 14px" }} aria-label="Job actions">
+          <Button variant="secondary" onClick={() => onFinanceAction?.({ action: "add-payment", job: editedJob })}>Add Payment</Button>
+          <Button variant="secondary" onClick={() => onFinanceAction?.({ action: "manage-payments", job: editedJob })}>Manage Payments</Button>
+          <Button variant="secondary" onClick={() => onFinanceAction?.({ action: "invoice", job: editedJob })}>Invoice</Button>
+          <Button variant="secondary" onClick={() => onFinanceAction?.({ action: "quote", job: editedJob })}>More: Quote</Button>
         </div>
 
         <JobTabs
