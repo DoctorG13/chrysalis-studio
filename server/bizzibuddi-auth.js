@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { BIZZI_BUDDI_FIELD_TYPES, BIZZI_BUDDI_INDUSTRY_TEMPLATES } from "./bizzibuddi-business-config.js";
 import { askBuddiOpenAI } from "./buddi-ai.js";
 import { fromCents, toCents } from "../shared/money.js";
-import { createAccountBackup, listAccountBackups, restoreAccountBackup, deleteAccountBackup } from "./bizzibuddi-account-backups.js";
+import { createAccountBackup, listAccountBackups, restoreAccountBackup, deleteAccountBackup, renameAccountBackup } from "./bizzibuddi-account-backups.js";
 
 const COOKIE_NAME = "bizzibuddi_session";
 const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
@@ -5375,6 +5375,18 @@ export async function handleBizziBuddiAuthRequest(request, response) {
     }
 
     const accountBackupItem = url.pathname.match(/^\/api\/bizzibuddi\/auth\/account-backups\/([^/]+)$/);
+    if (accountBackupItem && request.method === "PUT") {
+      const user = getSessionUser(request);
+      if (!user) {
+        sendJson(response, 401, { ok: false, authenticated: false, error: "Authentication required." });
+        return true;
+      }
+      const payload = await readJsonBody(request);
+      renameAccountBackup(BACKUP_DIR, decodeURIComponent(accountBackupItem[1]), user.id, payload?.name);
+      sendJson(response, 200, { ok: true, authenticated: true, backups: listAccountBackups(BACKUP_DIR, user.id) });
+      return true;
+    }
+
     if (accountBackupItem && request.method === "DELETE") {
       const user = getSessionUser(request);
       if (!user) {
