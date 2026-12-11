@@ -63,6 +63,16 @@ assertContains(page, "exportBizziBuddiReportPdf", "PDF report export");
 assertContains(page, "downloadReportJson", "JSON report export");
 assertContains(page, "Export CSV", "CSV report export");
 assertContains(auth, "periodSummary", "date-filtered report summary");
+const accountBackups = read("server/bizzibuddi-account-backups.js");
+assertContains(auth, "createAccountBackup(getDatabase(), user.id", "account-scoped manual backup creation");
+assertContains(auth, "createAccountBackup(getDatabase(), user.id, DATA_DIR, BACKUP_DIR,\\n        \"Safety backup before restore\", \"safety\")", "pre-restore safety backup");
+assertContains(accountBackups, "row.user_id!==uid", "cross-account restore protection");
+assertContains(accountBackups, "workspace.id!==d.workspaceId", "workspace identity restore protection");
+if (accountBackups.includes("subscription_status") || accountBackups.includes("subscription_plan")) throw new Error("Account restore must not include workspace subscription fields.");
+assertContains(accountBackups, "business-logos", "business logo backup support");
+assertContains(accountBackups, "job-photos", "job photo backup support");
+assertContains(page, "/api/bizzibuddi/auth/account-backups", "account settings use account-scoped backups");
+
 assertContains(auth, "getMonthlyBizziBuddiStatistics(userId, now, { start: periodStart, end: periodEnd })", "monthly statistics follow selected report period");
 
 for (const [method, marker] of routeContracts) {
