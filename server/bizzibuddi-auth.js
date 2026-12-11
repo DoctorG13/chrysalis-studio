@@ -5394,7 +5394,7 @@ export async function handleBizziBuddiAuthRequest(request, response) {
         return true;
       }
       deleteAccountBackup(BACKUP_DIR, decodeURIComponent(accountBackupItem[1]), user.id);
-      sendJson(response, 200, { ok: true, authenticated: true, deleted: true, backups: listAccountBackups(BACKUP_DIR) });
+      sendJson(response, 200, { ok: true, authenticated: true, deleted: true, backups: listAccountBackups(BACKUP_DIR, user.id) });
       return true;
     }
 
