@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { isWeeklyForecastRequest } from "../shared/bizzibuddiWeather.js";
+import { cleanWeatherLocationCandidate, isWeeklyForecastRequest } from "../shared/bizzibuddiWeather.js";
 
 const weeklyExamples = [
   "Show me the next seven days weather forecast",
@@ -50,4 +50,11 @@ test("frontend and server both use the shared weekly-intent matcher", () => {
   assert.match(frontend, /isWeeklyForecastRequest\(normalisedValue\)/);
   assert.match(server, /isWeeklyForecastRequest\(question\)/);
   assert.match(server, /forecast_days:\s*"7"/);
+});
+
+test("removes forecast-period wording from extracted location candidates", () => {
+  assert.equal(cleanWeatherLocationCandidate("the next week in Brisbane"), "Brisbane");
+  assert.equal(cleanWeatherLocationCandidate("next 7 days in Sydney"), "Sydney");
+  assert.equal(cleanWeatherLocationCandidate("Brisbane for the week ahead"), "Brisbane");
+  assert.equal(cleanWeatherLocationCandidate("the next week"), "");
 });
