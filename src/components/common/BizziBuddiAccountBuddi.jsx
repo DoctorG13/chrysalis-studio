@@ -1,7 +1,7 @@
 import { useEffect, useRef, useMemo, useState } from "react";
 import BizziBuddiLogo from "./BizziBuddiLogo";
 import { buildBizziBuddiIntelligence } from "../../utils/bizzibuddiIntelligence";
-import { isWeeklyForecastRequest } from "../../../shared/bizzibuddiWeather.js";
+import { cleanWeatherLocationCandidate, isWeeklyForecastRequest } from "../../../shared/bizzibuddiWeather.js";
 
 
 
@@ -47,12 +47,13 @@ function getLiveInfoRequest(question, conversation = []) {
         source.match(generalLocationPattern);
       if (!match?.[1]) continue;
 
-      const location = match[1]
-        .replace(/\*+/g, "")
-        .trim()
-        .replace(/[?.!]+$/, "")
-        .replace(/\s+(?:today|tomorrow|tonight|right now|this week|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))$/i, "")
-        .trim();
+      const location = cleanWeatherLocationCandidate(
+        match[1]
+          .replace(/\*+/g, "")
+          .trim()
+          .replace(/[?.!]+$/, "")
+          .replace(/\s+(?:today|tomorrow|tonight|right now|this week|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))$/i, "")
+      );
 
       if (location) return location;
     }
