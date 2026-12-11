@@ -66,8 +66,10 @@ export function restoreAccountBackup(db,userId,backupDir,dataDir,backupId) {
   db.exec("PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;");
   try{
     for(const table of [...TABLES].reverse()) db.prepare(`DELETE FROM "${table}" WHERE user_id = ?`).run(uid);
-    for(const table of TABLES){const rows=d.tables[table]; if(!rows.length) continue; const cols=db.prepare(`PRAGMA table_info("${table}")`).all().map(c=>c.name),st=db.prepare(`INSERT INTO "${table}" (${cols.map(c=>`"${c}"`).join(",")}) VALUES (${cols.map(()=>"?").join(",")})`);
-      for(const row of rows){if(Object.keys(row).some(k=>!cols.includes(k))) throw new Error(`Backup schema mismatch in ${table}.`); st.run(...cols.map(c=>row[c]??null));}}
+    for(const table of TABLES){const rows=d.tables[table]; if(!rows.length) continue; const cols=db.prepare(`PRAGMA table_info("${table}")`).all().map(c=>c.name);
+      for(const row of rows){const rowCols=Object.keys(row); if(rowCols.some(k=>!cols.includes(k))) throw new Error(`Backup schema mismatch in ${table}.`);
+        const st=db.prepare(`INSERT INTO "${table}" (${rowCols.map(c=>`"${c}"`).join(",")}) VALUES (${rowCols.map(()=>"?").join(",")})`);
+        st.run(...rowCols.map(c=>row[c]));}}
     const sets=WORKSPACE_FIELDS.map(f=>`"${f}" = ?`).join(", ");
     db.prepare(`UPDATE workspaces SET ${sets}, updated_at = ? WHERE id = ? AND owner_user_id = ?`).run(...WORKSPACE_FIELDS.map(f=>d.workspaceConfig[f]??null),new Date().toISOString(),workspace.id,uid);
     db.exec("COMMIT;");
