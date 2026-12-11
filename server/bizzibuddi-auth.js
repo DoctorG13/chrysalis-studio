@@ -5345,7 +5345,7 @@ export async function handleBizziBuddiAuthRequest(request, response) {
         return true;
       }
       if (request.method === "GET") {
-        sendJson(response, 200, { ok: true, authenticated: true, backups: listAccountBackups(BACKUP_DIR) });
+        sendJson(response, 200, { ok: true, authenticated: true, backups: listAccountBackups(BACKUP_DIR, user.id) });
         return true;
       }
       const payload = await readJsonBody(request);
@@ -5381,7 +5381,7 @@ export async function handleBizziBuddiAuthRequest(request, response) {
         sendJson(response, 401, { ok: false, authenticated: false, error: "Authentication required." });
         return true;
       }
-      deleteAccountBackup(BACKUP_DIR, decodeURIComponent(accountBackupItem[1]));
+      deleteAccountBackup(BACKUP_DIR, decodeURIComponent(accountBackupItem[1]), user.id);
       sendJson(response, 200, { ok: true, authenticated: true, deleted: true, backups: listAccountBackups(BACKUP_DIR) });
       return true;
     }
