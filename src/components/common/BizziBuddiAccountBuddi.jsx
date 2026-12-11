@@ -1,6 +1,7 @@
 import { useEffect, useRef, useMemo, useState } from "react";
 import BizziBuddiLogo from "./BizziBuddiLogo";
 import { buildBizziBuddiIntelligence } from "../../utils/bizzibuddiIntelligence";
+import { isWeeklyForecastRequest } from "../../../shared/bizzibuddiWeather.js";
 
 
 
@@ -90,14 +91,14 @@ function getLiveInfoRequest(question, conversation = []) {
 
   const asksCalendarRange =
     /\b(calendar|appointment|appointments|booking|bookings|events|tasks|schedule|scheduled)\b/i.test(normalisedValue);
-  const asksWeeklyForecast =
-    !asksCalendarRange &&
-    /\b(?:seven[- ]day|7[- ]day|next seven days|next 7 days|weekly)\b/i.test(normalisedValue) &&
-    /\b(?:weather|forecast|days)\b/i.test(normalisedValue);
   const priorConversationIsWeather =
     /\b(weather|forecast|rain|temperature|warm|hot|precipitation)\b/i.test(previousQuestion) ||
     /\b(weather in|forecast for|chance of precipitation|temperatures for)\b/i.test(previousAnswer);
-  const asksWeather = weatherTerm.test(normalisedValue) || (asksWeeklyForecast && priorConversationIsWeather);
+  const asksWeeklyForecast =
+    !asksCalendarRange &&
+    isWeeklyForecastRequest(normalisedValue) &&
+    (weatherTerm.test(normalisedValue) || priorConversationIsWeather);
+  const asksWeather = weatherTerm.test(normalisedValue) || asksWeeklyForecast;
   const asksDate = dateTerm.test(normalisedValue);
   const asksTime = timeTerm.test(normalisedValue);
   const isLocationPrompt = locationPromptPattern.test(latestAnswer);
