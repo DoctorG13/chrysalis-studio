@@ -1,6 +1,7 @@
 import { useEffect, useRef, useMemo, useState } from "react";
 import BizziBuddiLogo from "./BizziBuddiLogo";
 import { buildBizziBuddiIntelligence } from "../../utils/bizzibuddiIntelligence";
+import { cleanWeatherLocationCandidate, isWeeklyForecastRequest } from "../../../shared/bizzibuddiWeather.js";
 
 
 
@@ -46,12 +47,13 @@ function getLiveInfoRequest(question, conversation = []) {
         source.match(generalLocationPattern);
       if (!match?.[1]) continue;
 
-      const location = match[1]
-        .replace(/\*+/g, "")
-        .trim()
-        .replace(/[?.!]+$/, "")
-        .replace(/\s+(?:today|tomorrow|tonight|right now|this week|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))$/i, "")
-        .trim();
+      const location = cleanWeatherLocationCandidate(
+        match[1]
+          .replace(/\*+/g, "")
+          .trim()
+          .replace(/[?.!]+$/, "")
+          .replace(/\s+(?:today|tomorrow|tonight|right now|this week|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))$/i, "")
+      );
 
       if (location) return location;
     }
@@ -90,14 +92,14 @@ function getLiveInfoRequest(question, conversation = []) {
 
   const asksCalendarRange =
     /\b(calendar|appointment|appointments|booking|bookings|events|tasks|schedule|scheduled)\b/i.test(normalisedValue);
-  const asksWeeklyForecast =
-    !asksCalendarRange &&
-    /\b(?:seven[- ]day|7[- ]day|next seven days|next 7 days|weekly)\b/i.test(normalisedValue) &&
-    /\b(?:weather|forecast|days)\b/i.test(normalisedValue);
   const priorConversationIsWeather =
     /\b(weather|forecast|rain|temperature|warm|hot|precipitation)\b/i.test(previousQuestion) ||
     /\b(weather in|forecast for|chance of precipitation|temperatures for)\b/i.test(previousAnswer);
-  const asksWeather = weatherTerm.test(normalisedValue) || (asksWeeklyForecast && priorConversationIsWeather);
+  const asksWeeklyForecast =
+    !asksCalendarRange &&
+    isWeeklyForecastRequest(normalisedValue) &&
+    (weatherTerm.test(normalisedValue) || priorConversationIsWeather);
+  const asksWeather = weatherTerm.test(normalisedValue) || asksWeeklyForecast;
   const asksDate = dateTerm.test(normalisedValue);
   const asksTime = timeTerm.test(normalisedValue);
   const isLocationPrompt = locationPromptPattern.test(latestAnswer);

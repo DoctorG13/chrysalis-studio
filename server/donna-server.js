@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { isWeeklyForecastRequest } from "../shared/bizzibuddiWeather.js";
 
 const PORT = Number(process.env.DONNA_API_PORT || 4184);
 const API_KEY = process.env.OPENAI_API_KEY;
@@ -272,9 +273,7 @@ async function getLiveInformation(kind, rawLocation, rawQuestion = "") {
   if (!current) throw new Error("The weather service did not return current conditions.");
   
   const question = String(rawQuestion || "");
-  const asksFullWeekForecast =
-    /\b(?:next\s+seven\s+days|next\s+7\s+days|seven[- ]day|7[- ]day|weekly)\b/i.test(question) &&
-    /\b(weather|forecast)\b/i.test(question);
+  const asksFullWeekForecast = isWeeklyForecastRequest(question);
 
   const lines = [
     "**Weather in " + placeName + "**",
