@@ -5202,7 +5202,7 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
     setBackupLoading(true);
     setBackupError("");
     try {
-      const response = await fetch("/api/database/backups", {
+      const response = await fetch("/api/bizzibuddi/auth/account-backups", {
         credentials: "same-origin",
         cache: "no-store",
       });
@@ -5241,7 +5241,7 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
     setBackupError("");
     setBackupMessage("");
     try {
-      const response = await fetch("/api/database/backup", {
+      const response = await fetch("/api/bizzibuddi/auth/account-backups", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -5273,7 +5273,7 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
     setBackupError("");
     setBackupMessage("");
     try {
-      const response = await fetch(`/api/database/restore/${encodeURIComponent(backup.id)}`, {
+      const response = await fetch(`/api/bizzibuddi/auth/account-backups/${encodeURIComponent(backup.id)}/restore`, {
         method: "POST",
         credentials: "same-origin",
       });
@@ -5310,7 +5310,7 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
     setBackupError("");
     setBackupMessage("");
     try {
-      const response = await fetch(`/api/database/backups/${encodeURIComponent(backup.id)}`, {
+      const response = await fetch(`/api/bizzibuddi/auth/account-backups/${encodeURIComponent(backup.id)}`, {
         method: "PUT",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -5343,7 +5343,7 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
     setBackupError("");
     setBackupMessage("");
     try {
-      const response = await fetch(`/api/database/backups/${encodeURIComponent(backup.id)}`, {
+      const response = await fetch(`/api/bizzibuddi/auth/account-backups/${encodeURIComponent(backup.id)}`, {
         method: "DELETE",
         credentials: "same-origin",
       });
