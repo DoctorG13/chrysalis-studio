@@ -18,7 +18,7 @@ export function isWeeklyForecastRequest(question) {
  * Examples: "the next week in Brisbane" -> "Brisbane".
  */
 export function cleanWeatherLocationCandidate(value) {
-  const period = "(?:(?:the\\s+)?(?:next|coming|this)\\s+week|week\\s+ahead|(?:next\\s+)?(?:seven|7)\\s+days|(?:seven|7)[- ]day|weekly)";
+  const period = "(?:(?:the\\s+)?(?:next|coming|this)\\s+week|(?:the\\s+)?week\\s+ahead|(?:next\\s+)?(?:seven|7)\\s+days|(?:seven|7)[- ]day|weekly)";
   return String(value || "")
     .trim()
     .replace(new RegExp("^" + period + "(?:\\s+(?:weather|forecast))?\\s+(?:in|for|at)\\s+", "i"), "")
