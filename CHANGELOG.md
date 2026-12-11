@@ -1,3 +1,21 @@
+# Unreleased — Account-scoped BizziBuddi backup foundation
+
+### Added
+- Added compressed account backup packages containing the signed-in business's BizziBuddi records, workspace business configuration, business logo and job photos.
+- Added authenticated create, list, rename, delete and restore endpoints for account backups.
+- Added a pre-restore safety backup before any restore is attempted.
+- Kept backup history and backup file operations scoped to the authenticated account.
+
+### Safety
+- Restore only replaces rows owned by the signed-in account in the allow-listed BizziBuddi tables.
+- Workspace identity, slug, owner, subscription plan/status, users, passwords, sessions and workspace memberships are not restored or overwritten.
+- Backup ownership and workspace identity are checked before restore; records containing another user's ID are rejected.
+- The existing global Chrysalis database backup routes remain separate and are no longer used by the BizziBuddi account settings screen.
+
+### Validation
+- Source and migration review completed for all BizziBuddi account tables through schema version 39.
+- Runtime syntax checks, isolated two-account restore tests, production build and browser acceptance testing are still required before this feature is ready to merge or deploy.
+
 # Unreleased — Calendar appointment job deep-link fix
 
 ### Fixed
