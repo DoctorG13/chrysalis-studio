@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { BIZZI_BUDDI_FIELD_TYPES, BIZZI_BUDDI_INDUSTRY_TEMPLATES } from "./bizzibuddi-business-config.js";
 import { askBuddiOpenAI } from "./buddi-ai.js";
 import { fromCents, toCents } from "../shared/money.js";
+import { createAccountBackup, listAccountBackups, restoreAccountBackup, deleteAccountBackup } from "./bizzibuddi-account-backups.js";
 
 const COOKIE_NAME = "bizzibuddi_session";
 const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
@@ -5337,6 +5338,54 @@ export async function handleBizziBuddiAuthRequest(request, response) {
   }
 
   try {
+    if (url.pathname === "/api/bizzibuddi/auth/account-backups" && ["GET", "POST"].includes(request.method)) {
+      const user = getSessionUser(request);
+      if (!user) {
+        sendJson(response, 401, { ok: false, authenticated: false, error: "Authentication required." });
+        return true;
+      }
+      if (request.method === "GET") {
+        sendJson(response, 200, { ok: true, authenticated: true, backups: listAccountBackups(BACKUP_DIR) });
+        return true;
+      }
+      const payload = await readJsonBody(request);
+      const name = String(payload?.name || "").trim();
+      if (name.length > 80) {
+        sendJson(response, 400, { ok: false, error: "Backup name must be 80 characters or fewer." });
+        return true;
+      }
+      const backup = createAccountBackup(getDatabase(), user.id, DATA_DIR, BACKUP_DIR, name, "manual");
+      sendJson(response, 201, { ok: true, authenticated: true, backup, backups: listAccountBackups(BACKUP_DIR) });
+      return true;
+    }
+
+    const accountBackupRestore = url.pathname.match(/^\/api\/bizzibuddi\/auth\/account-backups\/([^/]+)\/restore$/);
+    if (accountBackupRestore && request.method === "POST") {
+      const user = getSessionUser(request);
+      if (!user) {
+        sendJson(response, 401, { ok: false, authenticated: false, error: "Authentication required." });
+        return true;
+      }
+      const backupId = decodeURIComponent(accountBackupRestore[1]);
+      const safetyBackup = createAccountBackup(getDatabase(), user.id, DATA_DIR, BACKUP_DIR,
+        "Safety backup before restore", "safety");
+      const restored = restoreAccountBackup(getDatabase(), user.id, BACKUP_DIR, DATA_DIR, backupId);
+      sendJson(response, 200, { ok: true, authenticated: true, restored, safetyBackup });
+      return true;
+    }
+
+    const accountBackupItem = url.pathname.match(/^\/api\/bizzibuddi\/auth\/account-backups\/([^/]+)$/);
+    if (accountBackupItem && request.method === "DELETE") {
+      const user = getSessionUser(request);
+      if (!user) {
+        sendJson(response, 401, { ok: false, authenticated: false, error: "Authentication required." });
+        return true;
+      }
+      deleteAccountBackup(BACKUP_DIR, decodeURIComponent(accountBackupItem[1]));
+      sendJson(response, 200, { ok: true, authenticated: true, deleted: true, backups: listAccountBackups(BACKUP_DIR) });
+      return true;
+    }
+
     if (url.pathname === "/api/bizzibuddi/auth/live-info" && request.method === "POST") {
       const user = getSessionUser(request);
       if (!user) {
@@ -7170,7 +7219,7 @@ export async function handleBizziBuddiAuthRequest(request, response) {
   } catch (error) {
     console.error("BizziBuddi authentication request failed:", error);
 
-    const status = /already exists|Username|email address|full name|Password|Business name|Invoice amount|Expense|Job price|invoice|payment|Payment|refund|Refund|Template|template task|production template|START FRESH|confirmation|business data|logo must be|job photo|job photos|photo category|photo captions|PNG, JPEG|10 MB|image to upload/.test(
+    const status = /already exists|Username|email address|full name|Password|Business name|Invoice amount|Expense|Job price|invoice|payment|Payment|refund|Refund|Template|template task|production template|START FRESH|confirmation|business data|logo must be|job photo|job photos|photo category|photo captions|PNG, JPEG|10 MB|image to upload|Backup|backup|account identifier|workspace|relationship verification/.test(
       error instanceof Error ? error.message : ""
     )
       ? 400
