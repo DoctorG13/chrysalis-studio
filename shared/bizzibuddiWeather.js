@@ -7,7 +7,7 @@ const WEEKLY_FORECAST_PATTERN =
  */
 export function isWeeklyForecastRequest(question) {
   const value = String(question || "");
-  if (/\\b(calendar|appointment|appointments|booking|bookings|events|tasks|schedule|scheduled)\\b/i.test(value)) {
+  if (/\b(calendar|appointment|appointments|booking|bookings|events|tasks|schedule|scheduled)\b/i.test(value)) {
     return false;
   }
   return WEEKLY_FORECAST_PATTERN.test(value);
