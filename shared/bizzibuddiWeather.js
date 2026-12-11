@@ -8,3 +8,16 @@ const WEEKLY_FORECAST_PATTERN =
 export function isWeeklyForecastRequest(question) {
   return WEEKLY_FORECAST_PATTERN.test(String(question || ""));
 }
+
+/**
+ * Remove a forecast-period phrase accidentally captured as part of a place.
+ * Examples: "the next week in Brisbane" -> "Brisbane".
+ */
+export function cleanWeatherLocationCandidate(value) {
+  return String(value || "")
+    .trim()
+    .replace(/^(?:(?:the\\s+)?(?:next|coming|this)\\s+week|(?:next\\s+)?(?:seven|7)\\s+days|(?:seven|7)[- ]day|weekly)(?:\\s+(?:weather|forecast))?\\s+(?:in|for|at)\\s+/i, "")
+    .replace(/^(?:(?:the\\s+)?(?:next|coming|this)\\s+week|(?:next\\s+)?(?:seven|7)\\s+days|(?:seven|7)[- ]day|weekly)(?:\\s+(?:weather|forecast))?$/i, "")
+    .replace(/\\s+(?:for\\s+)?(?:(?:the\\s+)?(?:next|coming|this)\\s+week|(?:next\\s+)?(?:seven|7)\\s+days|(?:seven|7)[- ]day|weekly)$/i, "")
+    .trim();
+}
