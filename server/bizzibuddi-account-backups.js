@@ -115,85 +115,21 @@ export function createAccountBackup(db, userId, dataDir, backupDir, name = "", b
   return { id: file, name: packageData.name, createdAt: packageData.createdAt, backupType: packageData.backupType, size: compressed.length, checksum: createHash("sha256").update(compressed).digest("hex") };
 }
 
-export function listAccountBackups(backupDir) {
+export function listAccountBackups(backupDir, userId) {
   if (!existsSync(backupDir)) return [];
+  const id = safeUserId(userId);
   return readdirSync(backupDir, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && /^bizzibuddi-[a-zA-Z0-9T_.-]+-[a-f0-9-]+\.bbbackup\.gz$/.test(entry.name))
-    .map((entry) => {
-      const file = join(backupDir, entry.name);
-      const stat = statSync(file);
-      return { id: entry.name, name: "", createdAt: stat.mtime.toISOString(), backupType: "manual", size: stat.size };
+    .filter((entry) => entry.isFile() && /^bizzibuddi-[a-zA-Z0-9T_.-]+-[a-f0-9-]+\\.bbbackup\\.gz$/.test(entry.name))
+    .flatMap((entry) => {
+      try {
+        const file = join(backupDir, entry.name);
+        const stat = statSync(file);
+        const data = JSON.parse(gunzipSync(readFileSync(file), { maxOutputLength: 512 * 1024 * 1024 }).toString("utf8"));
+        if (data?.format !== "bizzibuddi-account-backup" || data.accountId !== id) return [];
+        return [{ id: entry.name, name: String(data.name || ""), createdAt: data.createdAt || stat.mtime.toISOString(), backupType: data.backupType || "manual", size: stat.size }];
+      } catch {
+        return [];
+      }
     }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-function loadPackage(backupDir, backupId) {
-  const id = basename(String(backupId || ""));
-  if (id !== backupId || !/^bizzibuddi-[a-zA-Z0-9T_.-]+-[a-f0-9-]+\.bbbackup\.gz$/.test(id)) throw new Error("Invalid backup file.");
-  const path = join(backupDir, id);
-  if (!existsSync(path)) throw new Error("Backup could not be found.");
-  const parsed = JSON.parse(gunzipSync(readFileSync(path), { maxOutputLength: 512 * 1024 * 1024 }).toString("utf8"));
-  if (parsed?.format !== "bizzibuddi-account-backup" || parsed.version !== 1 || !parsed.tables || !parsed.files) throw new Error("Unsupported or damaged backup file.");
-  return parsed;
-}
-
-export function restoreAccountBackup(db, userId, backupDir, dataDir, backupId) {
-  const id = safeUserId(userId);
-  const data = loadPackage(backupDir, backupId);
-  if (data.accountId !== id) throw new Error("This backup belongs to a different account.");
-  const workspace = db.prepare("SELECT id FROM workspaces WHERE owner_user_id = ?").get(id);
-  if (!workspace || workspace.id !== data.workspaceId) throw new Error("This backup does not match the current business workspace.");
-  for (const table of TABLES) {
-    if (!Array.isArray(data.tables[table])) throw new Error(`Backup is missing required data: ${table}.`);
-    for (const row of data.tables[table]) {
-      if (row.user_id !== id) throw new Error("Backup contains records belonging to another account.");
-    }
-  }
-  const logo = data.files.logo;
-  if (logo !== null && typeof logo !== "string") throw new Error("Backup logo data is invalid.");
-  const logoBytes = logo === null ? null : Buffer.from(logo, "base64");
-  if (logoBytes && logoBytes.toString("base64") !== logo) throw new Error("Backup logo data is invalid.");
-
-  db.exec("PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;");
-  try {
-    for (const table of [...TABLES].reverse()) db.prepare(`DELETE FROM "${table}" WHERE user_id = ?`).run(id);
-    for (const table of TABLES) {
-      const rows = data.tables[table];
-      if (!rows.length) continue;
-      const columns = db.prepare(`PRAGMA table_info("${table}")`).all().map((column) => column.name);
-      const statement = db.prepare(`INSERT INTO "${table}" (${columns.map((column) => `"${column}"`).join(",")}) VALUES (${columns.map(() => "?").join(",")})`);
-      for (const row of rows) {
-        if (Object.keys(row).some((key) => !columns.includes(key))) throw new Error(`Backup schema mismatch in ${table}.`);
-        statement.run(...columns.map((column) => row[column] ?? null));
-      }
-    }
-    const assignments = WORKSPACE_FIELDS.map((field) => `"${field}" = ?`).join(", ");
-    db.prepare(`UPDATE workspaces SET ${assignments}, updated_at = ? WHERE id = ? AND owner_user_id = ?`)
-      .run(...WORKSPACE_FIELDS.map((field) => data.workspaceConfig[field] ?? null), new Date().toISOString(), workspace.id, id);
-    db.exec("COMMIT;");
-  } catch (error) {
-    db.exec("ROLLBACK;");
-    throw error;
-  } finally {
-    db.exec("PRAGMA foreign_keys = ON;");
-  }
-
-  const photoRoot = join(dataDir, "job-photos", id);
-  writeFiles(photoRoot, data.files.jobPhotos);
-  const logoRoot = join(dataDir, "business-logos");
-  mkdirSync(logoRoot, { recursive: true });
-  const logoPath = join(logoRoot, id + ".img");
-  if (logoBytes) writeFileSync(logoPath, logoBytes, { mode: 0o600 });
-  else rmSync(logoPath, { force: true });
-
-  const integrity = db.prepare("PRAGMA foreign_key_check").all();
-  if (integrity.length) throw new Error("Restore completed but database relationship verification failed.");
-  return { restored: true, tables: TABLES.length, photos: data.files.jobPhotos.length, logoRestored: Boolean(logoBytes) };
-}
-
-export function deleteAccountBackup(backupDir, backupId) {
-  const id = basename(String(backupId || ""));
-  if (id !== backupId || !/^bizzibuddi-[a-zA-Z0-9T_.-]+-[a-f0-9-]+\.bbbackup\.gz$/.test(id)) throw new Error("Invalid backup file.");
-  const path = join(backupDir, id);
-  if (!existsSync(path)) throw new Error("Backup could not be found.");
-  rmSync(path);
-}
