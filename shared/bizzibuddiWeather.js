@@ -6,7 +6,11 @@ const WEEKLY_FORECAST_PATTERN =
  * Keep this shared between the browser intent router and the weather service.
  */
 export function isWeeklyForecastRequest(question) {
-  return WEEKLY_FORECAST_PATTERN.test(String(question || ""));
+  const value = String(question || "");
+  if (/\\b(calendar|appointment|appointments|booking|bookings|events|tasks|schedule|scheduled)\\b/i.test(value)) {
+    return false;
+  }
+  return WEEKLY_FORECAST_PATTERN.test(value);
 }
 
 /**
