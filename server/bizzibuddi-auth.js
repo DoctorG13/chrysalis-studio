@@ -5355,7 +5355,7 @@ export async function handleBizziBuddiAuthRequest(request, response) {
         return true;
       }
       const backup = createAccountBackup(getDatabase(), user.id, DATA_DIR, BACKUP_DIR, name, "manual");
-      sendJson(response, 201, { ok: true, authenticated: true, backup, backups: listAccountBackups(BACKUP_DIR) });
+      sendJson(response, 201, { ok: true, authenticated: true, backup, backups: listAccountBackups(BACKUP_DIR, user.id) });
       return true;
     }
 
