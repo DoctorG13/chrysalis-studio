@@ -1,6 +1,7 @@
 import { useEffect, useRef, useMemo, useState } from "react";
 import BizziBuddiLogo from "./BizziBuddiLogo";
 import { buildBizziBuddiIntelligence } from "../../utils/bizzibuddiIntelligence";
+import { cleanWeatherLocationCandidate, isWeeklyForecastRequest } from "../../../shared/bizzibuddiWeather.js";
 
 
 
@@ -28,11 +29,24 @@ function getLiveInfoRequest(question, conversation = []) {
     /\b(?:how is it|how's it|hows it|what is it like|what's it like|whats it like|how is the weather|how's the weather|hows the weather)\s+(?:like\s+)?(?:in|for|at)\s+(.+?)\s*[?.!]*$/i;
 
   function extractLocation(text) {
-    const sourceText = String(text || "");
+    const sourceText = String(text || "").trim();
 
-    // Error messages can quote the original question and then append
-    // troubleshooting text. Never treat that whole message as a location.
-    if (/\b(?:i couldn't find|i could not find|temporarily unavailable)\b/i.test(sourceText)) {
+    // Users may answer Buddi's location prompt conversationally, e.g.
+    // "which city Brisbane" or "what city Brisbane" rather than just
+    // entering the place name. Treat the trailing place as the location.
+    const locationPromptReply = sourceText.match(
+      /^(?:which|what)\s+(?:city|town|location)\s+(.+?)\s*[?.!]*$/i
+    );
+    if (locationPromptReply?.[1]) {
+      return locationPromptReply[1].trim().replace(/[?.!]+$/, "");
+    }
+
+    // Do not infer a location from text quoted inside a failed lookup reply.
+    // Buddi may quote an ordinary conversational response (e.g. "yes, sometimes
+    // for sure"), which must never become a weather location.
+
+    // Do not parse troubleshooting text as a location.
+    if (/\btemporarily unavailable\b/i.test(sourceText)) {
       return "";
     }
 
@@ -46,12 +60,14 @@ function getLiveInfoRequest(question, conversation = []) {
         source.match(generalLocationPattern);
       if (!match?.[1]) continue;
 
-      const location = match[1]
-        .replace(/\*+/g, "")
-        .trim()
-        .replace(/[?.!]+$/, "")
-        .replace(/\s+(?:today|tomorrow|tonight|right now|this week|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))$/i, "")
-        .trim();
+      const location = cleanWeatherLocationCandidate(
+        match[1]
+          .replace(/\*+/g, "")
+          .trim()
+          .replace(/[?.!]+$/, "")
+          .replace(/\s+(?:today|tomorrow|tonight|right now|this week|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))$/i, "")
+          .trim()
+      );
 
       if (location) return location;
     }
@@ -82,29 +98,48 @@ function getLiveInfoRequest(question, conversation = []) {
   const previousQuestion = String(contextEntry?.question || "");
   const previousAnswer = String(contextEntry?.answer || "");
 
+  // A location can be supplied as a short standalone reply after Buddi asks
+  // which city to use. That reply may then receive a normal conversational
+  // response, so it will not necessarily be found by contextEntry above.
+  // Recover the city from a nearby location-prompt / bare-place exchange.
+  const isBarePlaceText = (text) => {
+    const candidate = String(text || "").trim();
+    return /^[A-Za-z][A-Za-z .,'-]{1,70}$/.test(candidate) &&
+      !/\b(what|how|will|is|are|can|could|do|does|and|i|you|me|yes|yeah|no|nope|sometimes|sure|thanks|thank|okay|ok|good|great|well|doing|chilling|today|tomorrow|tonight|weather|wheather|forecast|time|date|day|rain|here|there|friday|saturday|sunday|monday|tuesday|wednesday|thursday|warm|hot|weekend|weekends)\b/i.test(candidate);
+  };
+  const recentLocationReply = conversation.find((entry, index) => {
+    if (!isBarePlaceText(entry.question)) return false;
+    const nearbyEntries = conversation.slice(Math.max(0, index - 3), index + 4);
+    return nearbyEntries.some((candidate) =>
+      locationPromptPattern.test(String(candidate.answer || ""))
+    );
+  });
+
   // Prefer the location from Buddi's resolved answer, which may include
   // the full region and country rather than the shortened user wording.
   const previousLocation =
     extractLocation(previousAnswer) ||
-    extractLocation(previousQuestion);
+    extractLocation(previousQuestion) ||
+    String(recentLocationReply?.question || "").trim();
 
   const asksCalendarRange =
     /\b(calendar|appointment|appointments|booking|bookings|events|tasks|schedule|scheduled)\b/i.test(normalisedValue);
+  const priorConversationIsWeather = conversation.some((entry) =>
+    /\b(weather|forecast|rain|temperature|warm|hot|precipitation)\b/i.test(String(entry.question || "")) ||
+    /\b(weather in|forecast for|chance of precipitation|temperatures for)\b/i.test(String(entry.answer || ""))
+  );
   const asksWeeklyForecast =
     !asksCalendarRange &&
-    /\b(?:seven[- ]day|7[- ]day|next seven days|next 7 days|weekly)\b/i.test(normalisedValue) &&
-    /\b(?:weather|forecast|days)\b/i.test(normalisedValue);
-  const priorConversationIsWeather =
-    /\b(weather|forecast|rain|temperature|warm|hot|precipitation)\b/i.test(previousQuestion) ||
-    /\b(weather in|forecast for|chance of precipitation|temperatures for)\b/i.test(previousAnswer);
-  const asksWeather = weatherTerm.test(normalisedValue) || (asksWeeklyForecast && priorConversationIsWeather);
+    isWeeklyForecastRequest(normalisedValue) &&
+    (weatherTerm.test(normalisedValue) || priorConversationIsWeather);
+  const asksWeather = weatherTerm.test(normalisedValue) || asksWeeklyForecast;
   const asksDate = dateTerm.test(normalisedValue);
   const asksTime = timeTerm.test(normalisedValue);
   const isLocationPrompt = locationPromptPattern.test(latestAnswer);
 
   const bareLocation =
     /^[A-Za-z][A-Za-z .,'-]{1,70}$/.test(value) &&
-    !/^(today|tomorrow|tonight|weather|wheather|forecast|time|date|day|rain|here|there|friday|saturday|sunday|monday|tuesday|wednesday|thursday|warm|hot|weekend|weekends)$/i.test(value);
+    !/\b(what|how|will|is|are|can|could|do|does|and|i|you|me|yes|yeah|no|nope|sometimes|sure|thanks|thank|okay|ok|good|great|well|doing|chilling|today|tomorrow|tonight|weather|wheather|forecast|time|date|day|rain|here|there|friday|saturday|sunday|monday|tuesday|wednesday|thursday|warm|hot|weekend|weekends)\b/i.test(value);
 
   const refersToPreviousLocation =
     /\b(here|there|that location|that city|that town|same place|that area)\b/i.test(value);
@@ -112,12 +147,23 @@ function getLiveInfoRequest(question, conversation = []) {
   const soundsLikeFollowUp =
     /^(?:(?:and\s+)?(?:what|how) about|(?:what's|whats|what is|how's|hows|how is)(?:\s+(?:the\s+)?(?:weather|forecast|temperature|temperatures|warm|hot)|\s+it)?\b|will it|is it|weather|forecast|rain|raining)\b/i.test(normalisedValue);
 
+  // A day word alone should only inherit the previous weather intent when
+  // the user is making a short forecast follow-up ("what about tomorrow?").
+  // Do not route ordinary conversation such as "how are you today?" to weather.
   const asksAboutAnotherDay =
-    /\b(today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(value);
+    /^(?:(?:and\s+)?(?:what about\s+)?(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|and\s+on\s+(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday))[?.!]*$/i.test(value) ||
+    (weatherTerm.test(normalisedValue) &&
+      /\b(today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(value));
+
+  // A bare place is a location answer only when Buddi has actually asked
+  // the user to choose a city. Do not reinterpret later small-talk as a city
+  // merely because an earlier message discussed weather.
+  const isLocationReplyToWeather = bareLocation && isLocationPrompt;
 
   const isFollowUp =
-    Boolean(contextEntry) &&
-    (refersToPreviousLocation || asksAboutAnotherDay || soundsLikeFollowUp || (isLocationPrompt && bareLocation));
+    (Boolean(contextEntry) &&
+      (refersToPreviousLocation || asksAboutAnotherDay || soundsLikeFollowUp || isLocationReplyToWeather)) ||
+    (isLocationPrompt && bareLocation);
 
   if (!asksWeather && !asksDate && !asksTime && !isFollowUp) return null;
 
@@ -140,7 +186,7 @@ function getLiveInfoRequest(question, conversation = []) {
     kind = "date";
   } else if (asksTime && !asksWeather) {
     kind = "time";
-  } else if (asksWeather) {
+  } else if (asksWeather || isLocationReplyToWeather) {
     kind = "weather";
   } else {
     const priorTimeQuestion =
@@ -163,6 +209,8 @@ function getLiveInfoRequest(question, conversation = []) {
 
   if (isDayOnlyFollowUp) {
     location = previousLocation;
+  } else if (isLocationReplyToWeather) {
+    location = value;
   } else if (isLocationPrompt && bareLocation) {
     location = value;
   } else if (explicitLocationMatchesPrevious) {
@@ -914,6 +962,7 @@ export default function BizziBuddiAccountBuddi({ account, people, jobs, appointm
   const lastSpokenAnswerRef = useRef("");
   const continuousConversationRef = useRef(false);
   const restartRecognitionTimerRef = useRef(null);
+  const pendingVoiceTranscriptRef = useRef("");
   const [question, setQuestion] = useState("");
   const [voiceSupported, setVoiceSupported] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -1184,6 +1233,20 @@ export default function BizziBuddiAccountBuddi({ account, people, jobs, appointm
       window.speechSynthesis.cancel();
     }
     startVoiceRecognition();
+  }
+
+  function stopBuddiVoice() {
+    continuousConversationRef.current = false;
+    setContinuousConversation(false);
+    if (restartRecognitionTimerRef.current) {
+      window.clearTimeout(restartRecognitionTimerRef.current);
+      restartRecognitionTimerRef.current = null;
+    }
+    recognitionRef.current?.stop?.();
+    if (typeof window !== "undefined" && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+    setVoiceMessage("Buddi voice conversation stopped.");
   }
 
   useEffect(() => {
@@ -1936,53 +1999,24 @@ if (payload.needsLocationChoice && Array.isArray(payload.locations) && payload.l
           />
           <button
             type="button"
-            onClick={toggleVoiceInput}
-            disabled={!voiceSupported || isLoading}
-            style={{
-              ...voiceButtonStyle,
-              ...(isListening ? voiceListeningButtonStyle : {}),
-              opacity: voiceSupported ? 1 : 0.55,
-              cursor: voiceSupported && !isLoading ? "pointer" : "not-allowed",
-            }}
-            aria-label={isListening ? "Stop voice input" : "Speak to Buddi"}
-            title={voiceSupported ? (isListening ? "Stop listening" : "Speak to Buddi; this also interrupts spoken playback") : "Voice input is not supported by this browser"}
-          >
-            {isListening ? "■" : "🎙"}
-          </button>
-          <button
-            type="button"
-            onClick={toggleContinuousConversation}
+            onClick={continuousConversation ? stopBuddiVoice : toggleContinuousConversation}
             disabled={!voiceSupported || isLoading}
             style={{
               ...voiceButtonStyle,
               ...(continuousConversation ? voiceEnabledButtonStyle : {}),
-              opacity: voiceSupported ? 1 : 0.55,
-              cursor: voiceSupported && !isLoading ? "pointer" : "not-allowed",
-              minWidth: 42,
+              width: "auto",
+              minWidth: 76,
+              padding: "0 12px",
               fontSize: 11,
-              fontWeight: 700,
-            }}
-            aria-label={continuousConversation ? "Turn continuous conversation off" : "Turn continuous conversation on"}
-            title={continuousConversation ? "Continuous conversation on — click to stop" : "Start continuous conversation"}
-          >
-            {continuousConversation ? "AUTO" : "↻"}
-          </button>
-          <button
-            type="button"
-            onClick={toggleDrivingMode}
-            disabled={!voiceSupported || isLoading}
-            style={{
-              ...voiceButtonStyle,
-              minWidth: 42,
-              fontSize: 11,
-              fontWeight: 700,
+              fontWeight: 800,
+              letterSpacing: ".04em",
               opacity: voiceSupported ? 1 : 0.55,
               cursor: voiceSupported && !isLoading ? "pointer" : "not-allowed",
             }}
-            aria-label="Enter Driving Mode"
-            title="Open the dedicated voice-first Driving Mode"
+            aria-label={continuousConversation ? "Stop Buddi voice conversation" : "Start continuous conversation"}
+            title={voiceSupported ? (continuousConversation ? "Stop voice conversation" : "Start hands-free conversation with Buddi") : "Voice input is not supported by this browser"}
           >
-            DRIVE
+            {continuousConversation ? "STOP" : "TALK"}
           </button>
           <button
             type="button"
@@ -1993,13 +2027,22 @@ if (payload.needsLocationChoice && Array.isArray(payload.locations) && payload.l
               });
               setVoiceMessage(speakResponses ? "Spoken replies turned off." : "Spoken replies turned on.");
             }}
-            style={{ ...voiceButtonStyle, ...(speakResponses ? voiceEnabledButtonStyle : {}) }}
+            style={{
+              ...voiceButtonStyle,
+              ...(speakResponses ? voiceEnabledButtonStyle : {}),
+              width: "auto",
+              minWidth: 82,
+              padding: "0 12px",
+              fontSize: 11,
+              fontWeight: 800,
+              letterSpacing: ".04em",
+            }}
             aria-label={speakResponses ? "Turn spoken replies off" : "Turn spoken replies on"}
-            title={speakResponses ? "Spoken replies on" : "Read Buddi's replies aloud"}
+            title={speakResponses ? "Turn spoken replies off" : "Listen to Buddi's replies aloud"}
           >
-            {speakResponses ? "🔊" : "🔈"}
+            {speakResponses ? "🔊 LISTEN" : "🔈 LISTEN"}
           </button>
-          <button type="submit" disabled={!question.trim() || isLoading} style={sendButtonStyle} aria-label="Send question to Buddi">↑</button>
+          <button type="submit" disabled={!question.trim() || isLoading} style={{ ...sendButtonStyle, width: "auto", minWidth: 76, padding: "0 13px", fontSize: 11, letterSpacing: ".04em" }} aria-label="Send question to Buddi">SEND ↑</button>
         </form>
         {voiceMessage && (
           <div role="status" aria-live="polite" style={voiceStatusStyle}>{voiceMessage}</div>
@@ -2493,28 +2536,6 @@ if (payload.needsLocationChoice && Array.isArray(payload.locations) && payload.l
             </div>
           </section>
         )}
-
-        <div style={{ marginTop: 18, padding: 16, borderRadius: 14, border: "1px solid rgba(0,180,219,.24)", background: "rgba(0,180,219,.035)" }}>
-          <small style={quickLabelStyle}>YOUR BUSINESS RIGHT NOW</small>
-          <strong style={{ display: "block", marginTop: 5, fontSize: 17 }}>
-            {people.length === 0 && jobs.length === 0 && appointments.length === 0 && invoices.length === 0
-              ? "You’re starting with a clean workspace."
-              : "Here’s what Buddi can see right now."}
-          </strong>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 8, marginTop: 12 }}>
-            {[
-              ["People", people.length],
-              ["Jobs", jobs.length],
-              ["Upcoming", getUpcomingAppointments(appointments).length],
-              ["Outstanding", formatCurrency(invoices.reduce((sum, invoice) => sum + Math.max(0, (Number(invoice.amount) || 0) - (Number(invoice.amountPaid) || 0)), 0))],
-            ].map(([label, value]) => (
-              <div key={label} style={{ padding: "9px 10px", borderRadius: 10, border: "1px solid rgba(255,255,255,.08)", background: "rgba(255,255,255,.025)" }}>
-                <small style={{ ...quickLabelStyle, fontSize: 9 }}>{label}</small>
-                <strong style={{ display: "block", marginTop: 4, fontSize: 15 }}>{value}</strong>
-              </div>
-            ))}
-          </div>
-        </div>
 
         <div style={privacyNoteStyle}>
           <span>🛡</span>

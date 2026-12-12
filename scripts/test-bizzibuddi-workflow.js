@@ -65,7 +65,11 @@ assertContains(page, "Export CSV", "CSV report export");
 assertContains(auth, "periodSummary", "date-filtered report summary");
 const accountBackups = read("server/bizzibuddi-account-backups.js");
 assertContains(auth, "createAccountBackup(getDatabase(), user.id", "account-scoped manual backup creation");
-assertContains(auth, "createAccountBackup(getDatabase(), user.id, DATA_DIR, BACKUP_DIR,\\n        \"Safety backup before restore\", \"safety\")", "pre-restore safety backup");
+assertContains(
+  auth.replace(/\s+/g, " "),
+  'createAccountBackup(getDatabase(), user.id, DATA_DIR, BACKUP_DIR, "Safety backup before restore", "safety")',
+  "pre-restore safety backup"
+);
 assertContains(accountBackups, "row.user_id!==uid", "cross-account restore protection");
 assertContains(accountBackups, "workspace.id!==d.workspaceId", "workspace identity restore protection");
 if (accountBackups.includes("subscription_status") || accountBackups.includes("subscription_plan")) throw new Error("Account restore must not include workspace subscription fields.");
