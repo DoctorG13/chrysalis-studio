@@ -26,10 +26,11 @@ function getAppointmentStatus(event) {
 
 function getAppointmentVisual(event) {
   const status = getAppointmentStatus(event);
+  const colours = event.calendarColours || {};
 
-  if (status === "confirmed") {
+  if (status === "confirmed" || status === "booked") {
     return {
-      background: "#166534",
+      background: colours.confirmed || "#166534",
       border: "1px solid #14532D",
       label: "Confirmed",
       textDecoration: "none",
@@ -39,7 +40,7 @@ function getAppointmentVisual(event) {
 
   if (status === "completed") {
     return {
-      background: "#6B7280",
+      background: colours.completed || "#6B7280",
       border: "1px solid #4B5563",
       label: "Completed",
       textDecoration: "line-through",
@@ -49,7 +50,7 @@ function getAppointmentVisual(event) {
 
   if (status === "cancelled") {
     return {
-      background: "#9CA3AF",
+      background: colours.cancelled || "#9CA3AF",
       border: "1px solid #6B7280",
       label: "Cancelled",
       textDecoration: "line-through",
@@ -58,7 +59,7 @@ function getAppointmentVisual(event) {
   }
 
   return {
-    background: "#1976D2",
+    background: colours.appointment || "#1976D2",
     border: "1px solid #1565C0",
     label: "Scheduled",
     textDecoration: "none",
@@ -244,16 +245,7 @@ export default function CalendarDay({
         })}
 
         {events.length > 4 && (
-          <span
-            style={{
-              color: "#8B1E3F",
-              fontSize: 10,
-              fontWeight: 700,
-              cursor: "pointer",
-              textDecoration: "underline",
-              textUnderlineOffset: 2,
-            }}
-          >
+          <span style={{ color: "#8B1E3F", fontSize: 10, fontWeight: 700, cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 2 }}>
             +{events.length - 4} more
           </span>
         )}

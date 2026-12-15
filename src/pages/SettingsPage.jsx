@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ThriveDialog, useThriveDialog } from "../components/common/ThriveDialog.jsx";
+import { updateStatusColourSettings } from "../utils/statusColourSettings";
 
 const DEFAULT_SETTINGS = {
   business: {
@@ -47,6 +48,13 @@ const DEFAULT_SETTINGS = {
     openingTime: "09:00",
     closingTime: "17:00",
     defaultAppointmentDuration: 60,
+    eventColours: {
+      appointment: "#1976D2",
+      confirmed: "#166534",
+      completed: "#6B7280",
+      cancelled: "#9CA3AF",
+      fitting: "#8B1E3F",
+    },
   },
 
   production: {
@@ -107,6 +115,10 @@ const SECTIONS = [
 ];
 
 function mergeSettings(saved) {
+  const savedJobs = { ...(saved?.jobs || {}) };
+  // Ignore the legacy editable job-colour field in older saved settings.
+  delete savedJobs.statusColours;
+
   return {
     ...DEFAULT_SETTINGS,
     ...saved,
@@ -128,12 +140,16 @@ function mergeSettings(saved) {
 
     jobs: {
       ...DEFAULT_SETTINGS.jobs,
-      ...(saved?.jobs || {}),
+      ...savedJobs,
     },
 
     calendar: {
       ...DEFAULT_SETTINGS.calendar,
       ...(saved?.calendar || {}),
+      eventColours: {
+        ...DEFAULT_SETTINGS.calendar.eventColours,
+        ...(saved?.calendar?.eventColours || {}),
+      },
     },
 
     production: {
@@ -411,6 +427,8 @@ export default function SettingsPage({
         "Settings saved to the database."
       );
 
+      updateStatusColourSettings(savedSettings);
+
       onSettingsSaved?.(savedSettings);
 
       window.setTimeout(
@@ -490,6 +508,8 @@ export default function SettingsPage({
       setSavedMessage(
         "Settings reset to defaults."
       );
+
+      updateStatusColourSettings(reset);
 
       onSettingsSaved?.(reset);
     } catch (error) {
@@ -643,6 +663,8 @@ export default function SettingsPage({
       setSavedMessage(
         `${backup.label} restored successfully.`
       );
+
+      updateStatusColourSettings(restoredSettings);
 
       onSettingsSaved?.(restoredSettings);
     } catch (error) {
@@ -1698,6 +1720,35 @@ async function prepareLogoForStorage(file) {
                 }
               />
             </Field>
+
+            <div style={{ gridColumn: "1 / -1", marginTop: 8 }}>
+              <h3 style={{ margin: "8px 0 4px", color: "#2F3A3F", fontSize: 16 }}>
+                Calendar Event Colours
+              </h3>
+              <p style={{ margin: "0 0 10px", color: "#777", fontSize: 12, lineHeight: 1.45 }}>
+                Appointment statuses and fittings have their own colours, separate from job workflow statuses.
+              </p>
+              {[
+                ["appointment", "Scheduled appointments", "Colour for appointments that are not yet confirmed, completed or cancelled."],
+                ["confirmed", "Confirmed appointments", "Colour for confirmed appointments."],
+                ["completed", "Completed appointments", "Colour for completed appointments."],
+                ["cancelled", "Cancelled appointments", "Colour for cancelled appointments."],
+                ["fitting", "Fittings", "Colour for fitting events."],
+              ].map(([key, label, description]) => (
+                <ColourField
+                  key={key}
+                  label={label}
+                  description={description}
+                  value={settings.calendar.eventColours?.[key] || "#1976D2"}
+                  onChange={(value) =>
+                    update("calendar", "eventColours", {
+                      ...settings.calendar.eventColours,
+                      [key]: value,
+                    })
+                  }
+                />
+              ))}
+            </div>
           </SettingsSection>
         );
 

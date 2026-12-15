@@ -6,6 +6,7 @@ import TodayView from "../features/calendar/TodayView";
 import ChrysalisActionButton from "../features/calendar/ChrysalisActionButton";
 import AppointmentEditor from "../features/calendar/AppointmentEditor";
 import { useChrysalis } from "../context/ChrysalisProvider";
+import { loadStatusColourSettings } from "../utils/statusColourSettings";
 import {
   buildCalendar,
   endOfMonth,
@@ -171,10 +172,60 @@ export default function CalendarPage({
     updateJob,
   } = useChrysalis();
 
+  const [statusColourSettings, setStatusColourSettings] = useState({
+    appointmentColours: {},
+  });
+  const [legendOpen, setLegendOpen] = useState(() => {
+    try {
+      return window.localStorage.getItem("chrysalis-calendar-status-legend-hidden") !== "true";
+    } catch {
+      return true;
+    }
+  });
+
   const today = new Date();
 
+  useEffect(() => {
+    let active = true;
 
+    const applySettings = (loaded) => {
+      if (active) setStatusColourSettings(loaded);
+    };
 
+    loadStatusColourSettings().then(applySettings);
+
+    const handleSettingsUpdate = (event) => {
+      if (event?.detail) {
+        applySettings(event.detail);
+      } else {
+        loadStatusColourSettings({ force: true }).then(applySettings);
+      }
+    };
+
+    window.addEventListener(
+      "chrysalis-status-colours-updated",
+      handleSettingsUpdate
+    );
+
+    return () => {
+      active = false;
+      window.removeEventListener(
+        "chrysalis-status-colours-updated",
+        handleSettingsUpdate
+      );
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        "chrysalis-calendar-status-legend-hidden",
+        legendOpen ? "false" : "true"
+      );
+    } catch {
+      // Preference persistence is optional if browser storage is unavailable.
+    }
+  }, [legendOpen]);
 
   useEffect(() => {
     if (!navigation?.token || navigation.page !== "calendar") return;
@@ -352,8 +403,15 @@ export default function CalendarPage({
             client,
             clientName: name,
             appointment,
+            calendarColours: statusColourSettings.appointmentColours,
             icon: "📅",
-            colour: "#1976D2",
+            colour: ["confirmed", "booked"].includes(String(appointment.status || "").trim().toLowerCase())
+              ? statusColourSettings.appointmentColours.confirmed || "#166534"
+              : String(appointment.status || "").trim().toLowerCase() === "completed"
+                ? statusColourSettings.appointmentColours.completed || "#6B7280"
+                : String(appointment.status || "").trim().toLowerCase() === "cancelled"
+                  ? statusColourSettings.appointmentColours.cancelled || "#9CA3AF"
+                  : statusColourSettings.appointmentColours.appointment || "#1976D2",
             label:
               name || "Appointment",
             subLabel:
@@ -386,7 +444,7 @@ export default function CalendarPage({
             clientName: name,
             fitting,
             icon: "👗",
-            colour: "#8B1E3F",
+            colour: statusColourSettings.appointmentColours.fitting || "#8B1E3F",
             label:
               name || "Fitting",
             subLabel:
@@ -670,6 +728,7 @@ export default function CalendarPage({
       <div
         ref={calendarRef}
         style={{
+          position: "relative",
           marginTop: 8,
           marginBottom: 16,
           scrollMarginTop:
@@ -789,6 +848,7 @@ export default function CalendarPage({
             clients
           }
           jobs={jobs}
+          appointmentColours={statusColourSettings.appointmentColours}
           onSelectDate={
             selectDate
           }
@@ -1140,6 +1200,68 @@ export default function CalendarPage({
             )
           }
         />
+      )}
+
+      {legendOpen ? (
+        <div
+          style={{
+            position: "absolute",
+            right: 12,
+            bottom: 12,
+            zIndex: 60,
+            width: "min(270px, calc(100% - 24px))",
+            maxHeight: 230,
+            overflowY: "auto",
+            padding: "11px 13px",
+            border: "1px solid rgba(210,216,220,.9)",
+            borderRadius: 11,
+            background: "rgba(255,255,255,.94)",
+            boxShadow: "0 5px 18px rgba(31,41,51,.12)",
+            backdropFilter: "blur(8px)",
+            fontSize: 11,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 7 }}>
+            <strong style={{ color: "#2F3A3F" }}>Calendar colour key</strong>
+            <button type="button" onClick={() => setLegendOpen(false)} aria-label="Hide calendar colour key" style={{ border: 0, background: "transparent", color: "#687178", cursor: "pointer", fontSize: 16, lineHeight: 1 }}>×</button>
+          </div>
+          {[
+            ["Scheduled appointment", statusColourSettings.appointmentColours.appointment || "#1976D2"],
+            ["Confirmed appointment", statusColourSettings.appointmentColours.confirmed || "#166534"],
+            ["Completed appointment", statusColourSettings.appointmentColours.completed || "#6B7280"],
+            ["Cancelled appointment", statusColourSettings.appointmentColours.cancelled || "#9CA3AF"],
+            ["Fitting", statusColourSettings.appointmentColours.fitting || "#8B1E3F"],
+          ].map(([label, colour]) => (
+            <div key={label} style={{ display: "flex", alignItems: "center", gap: 8, padding: "3px 0", color: "#4B555B" }}>
+              <span style={{ width: 9, height: 9, flex: "0 0 9px", borderRadius: "50%", background: colour }} />
+              <span>{label}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setLegendOpen(true)}
+          title="Show calendar colour key"
+          aria-label="Show calendar colour key"
+          style={{
+            position: "absolute",
+            right: 12,
+            bottom: 12,
+            zIndex: 60,
+            width: 36,
+            height: 36,
+            border: "1px solid #D9DEE2",
+            borderRadius: "50%",
+            background: "rgba(255,255,255,.94)",
+            color: "#59636A",
+            boxShadow: "0 3px 12px rgba(31,41,51,.12)",
+            cursor: "pointer",
+            fontSize: 17,
+          }}
+        >
+          ⓘ
+        </button>
       )}
     </div>
   );

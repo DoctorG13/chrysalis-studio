@@ -271,7 +271,7 @@ function toAccount(user) {
               payment_payid, payment_instructions, payment_methods_json,
               default_hourly_rate_cents, default_charge_out_hourly_rate_cents,
               tax_registered, tax_label, tax_rate_basis_points, tax_registration_number,
-              accent_color, appearance_mode
+              accent_color, appearance_mode, status_colours_json
        FROM workspaces
        WHERE owner_user_id = ?
        ORDER BY created_at
@@ -317,6 +317,7 @@ function toAccount(user) {
     taxRegistrationNumber: workspace?.tax_registration_number || "",
     accentColor: workspace?.accent_color || "#2563EB",
     appearanceMode: workspace?.appearance_mode || "dark",
+    statusColours: parseJsonObject(workspace?.status_colours_json),
   };
 }
 
@@ -410,13 +411,9 @@ function createAccount(payload) {
 }
 
 function updateAccount(userId, payload) {
-  const business = String(payload?.business || "").trim();
+  const requestedBusiness = payload?.business;
   const requestedPlan = payload?.plan == null ? null : String(payload.plan || "").trim();
   const requestedBusinessType = payload?.businessType == null ? null : normalizeBusinessType(payload.businessType);
-
-  if (business.length > 120) {
-    throw new Error("Business name must be 120 characters or fewer.");
-  }
 
   const planMap = new Map([
     ["Free", "free"],
@@ -431,13 +428,13 @@ function updateAccount(userId, payload) {
   const db = getDatabase();
   const workspace = db
     .prepare(
-      `SELECT id, business_type, terminology_json, business_phone, business_email,
+      `SELECT id, name, business_type, terminology_json, business_phone, business_email,
               business_address, business_website, payment_bank_account_name,
               payment_bank_bsb, payment_bank_account_number, payment_payid,
               payment_instructions, payment_methods_json, default_hourly_rate_cents,
               default_charge_out_hourly_rate_cents, tax_registered, tax_label,
               tax_rate_basis_points, tax_registration_number,
-              accent_color, appearance_mode
+              accent_color, appearance_mode, status_colours_json
        FROM workspaces
        WHERE owner_user_id = ?
        ORDER BY created_at
@@ -446,6 +443,8 @@ function updateAccount(userId, payload) {
     .get(userId);
 
   if (!workspace) throw new Error("Business account could not be found.");
+  const business = String(requestedBusiness === undefined ? workspace.name || "" : requestedBusiness || "").trim();
+  if (business.length > 120) throw new Error("Business name must be 120 characters or fewer.");
 
   const nextPlan = requestedPlan ? planMap.get(requestedPlan) : null;
   const nextType = requestedBusinessType || workspace.business_type || "general";
@@ -533,6 +532,52 @@ function updateAccount(userId, payload) {
     throw new Error("Choose a valid appearance preference.");
   }
 
+    const existingStatusColours = parseJsonObject(
+    workspace.status_colours_json
+  );
+
+  const requestedStatusColours = payload?.statusColours === undefined
+    ? existingStatusColours
+    : payload.statusColours;
+
+  if (
+    !requestedStatusColours ||
+    typeof requestedStatusColours !== "object" ||
+    Array.isArray(requestedStatusColours)
+  ) {
+    throw new Error("Appointment colour preferences must be an object.");
+  }
+
+  const requestedAppointmentColours =
+    requestedStatusColours.appointmentColours || {};
+
+  if (
+    !requestedAppointmentColours ||
+    typeof requestedAppointmentColours !== "object" ||
+    Array.isArray(requestedAppointmentColours)
+  ) {
+    throw new Error("Appointment colours must be supplied as a colour map.");
+  }
+
+  for (const [key, value] of Object.entries(requestedAppointmentColours)) {
+    if (
+      !/^[A-Za-z][A-Za-z0-9 _-]{0,39}$/.test(key) ||
+      typeof value !== "string" ||
+      !/^#[0-9a-fA-F]{6}$/.test(value)
+    ) {
+      throw new Error(
+        "Each appointment colour must have a valid label and six-digit hexadecimal colour."
+      );
+    }
+  }
+
+  const statusColoursJson = JSON.stringify({
+    appointmentColours: {
+      ...(existingStatusColours.appointmentColours || {}),
+      ...requestedAppointmentColours,
+    },
+  });
+
   const profileText = (key, existing, max, label) => {
     const value = payload?.[key] === undefined ? (existing || "") : String(payload[key] || "").trim();
     if (value.length > max) throw new Error(`${label} must be ${max} characters or fewer.`);
@@ -567,7 +612,7 @@ function updateAccount(userId, payload) {
              payment_payid = ?, payment_instructions = ?, payment_methods_json = ?,
              default_hourly_rate_cents = ?, default_charge_out_hourly_rate_cents = ?,
              tax_registered = ?, tax_label = ?, tax_rate_basis_points = ?,
-             tax_registration_number = ?, accent_color = ?, appearance_mode = ?, updated_at = ?
+             tax_registration_number = ?, accent_color = ?, appearance_mode = ?, status_colours_json = ?, updated_at = ?
          WHERE id = ? AND owner_user_id = ?`
       ).run(business, nextPlan, nextType, JSON.stringify(terminology),
         businessPhone, businessEmail, businessAddress, businessWebsite,
@@ -575,7 +620,7 @@ function updateAccount(userId, payload) {
         paymentPayId, paymentInstructions, JSON.stringify(paymentMethods),
         requestedDefaultHourlyRate, requestedChargeOutRate, requestedTaxRegistered ? 1 : 0,
         requestedTaxLabel, requestedTaxRateBasisPoints, requestedTaxRegistrationNumber,
-        requestedAccentColor, requestedAppearanceMode,
+        requestedAccentColor, requestedAppearanceMode, statusColoursJson,
         new Date().toISOString(), workspace.id, userId);
     } else {
       db.prepare(
@@ -586,7 +631,7 @@ function updateAccount(userId, payload) {
              payment_payid = ?, payment_instructions = ?, payment_methods_json = ?,
              default_hourly_rate_cents = ?, default_charge_out_hourly_rate_cents = ?,
              tax_registered = ?, tax_label = ?, tax_rate_basis_points = ?,
-             tax_registration_number = ?, accent_color = ?, appearance_mode = ?, updated_at = ?
+             tax_registration_number = ?, accent_color = ?, appearance_mode = ?, status_colours_json = ?, updated_at = ?
          WHERE id = ? AND owner_user_id = ?`
       ).run(business, nextType, JSON.stringify(terminology),
         businessPhone, businessEmail, businessAddress, businessWebsite,
@@ -594,7 +639,7 @@ function updateAccount(userId, payload) {
         paymentPayId, paymentInstructions, JSON.stringify(paymentMethods),
         requestedDefaultHourlyRate, requestedChargeOutRate, requestedTaxRegistered ? 1 : 0,
         requestedTaxLabel, requestedTaxRateBasisPoints, requestedTaxRegistrationNumber,
-        requestedAccentColor, requestedAppearanceMode,
+        requestedAccentColor, requestedAppearanceMode, statusColoursJson,
         new Date().toISOString(), workspace.id, userId);
     }
 
@@ -6966,6 +7011,7 @@ export async function handleBizziBuddiAuthRequest(request, response) {
             taxRegistrationNumber: account.taxRegistrationNumber,
             accentColor: account.accentColor,
             appearanceMode: account.appearanceMode,
+            statusColours: account.statusColours,
             industries: Object.entries(BIZZI_BUDDI_INDUSTRY_TEMPLATES).map(([key, template]) => ({
               key, name: template.name, description: template.description,
             })),

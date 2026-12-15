@@ -4,6 +4,11 @@ import BizziBuddiAccountBuddi from "../components/common/BizziBuddiAccountBuddi"
 import { bizzibuddiPlans, getBizzibuddiPlan, hasBizzibuddiFeature } from "../data/bizzibuddiPlans";
 import { buildBizziBuddiIntelligence } from "../utils/bizzibuddiIntelligence";
 import BizziBuddiDemoWorkspace from "../components/bizzibuddi/BizziBuddiDemoWorkspace";
+import {
+  DEFAULT_APPOINTMENT_COLOURS,
+  loadStatusColourSettings,
+  updateStatusColourSettings,
+} from "../utils/statusColourSettings";
 
 const RED = "var(--workspace-accent, #2563EB)";
 const CYAN = "#00B4DB";
@@ -1259,7 +1264,7 @@ export default function BizzibuddiAccountPage() {
                   onFocus={(event) => openWorkspaceFlyoutOnHover("calendar", event)}
                   onClick={() => handleWorkspaceNavActivation("calendar", () => {
                     setWorkspaceNavSection("calendar");
-                    selectView("calendar", { workspaceNavItem: "calendar" });
+                    selectView("calendar", { workspaceAnchor: "your-calendar", workspaceNavItem: "calendar" });
                   })}
                   style={workspaceMainTab(workspaceNavSection === "calendar")}
                   aria-selected={workspaceNavSection === "calendar"}
@@ -1300,7 +1305,7 @@ export default function BizzibuddiAccountPage() {
                       const accountItems = getWorkspaceSubnav(account).account || [];
                       const groups = [
                         ["PROFILE", ["account", "account-personal", "account-business"]],
-                        ["BUSINESS SETUP", ["account-payment", "account-labour", "account-configuration"]],
+                        ["BUSINESS SETUP", ["account-payment", "account-labour", "account-configuration", "account-calendar-colours"]],
                         ["CUSTOMISE", ["account-custom-fields", "account-appearance"]],
                         ["DATA & SAFETY", ["account-backups", "account-start-fresh"]],
                         ["ACCOUNT", ["membership", "plans", "logout"]],
@@ -4660,7 +4665,7 @@ function PlansPanel({ onSelectPlan }) {
   return <section id="plans-membership"><div style={centerStyle}><h2 style={sectionHeading}>Get more time back.</h2><p style={copyStyle}>Choose the level of BizziBuddi that fits your business. Your selected membership is saved to your BizziBuddi account in this development preview.</p></div><div style={plansGrid}>{plans.map((plan) => <article key={plan.id} style={{ ...cardStyle(), border: plan.featured ? `2px solid ${RED}` : `1px solid ${BORDER}`, display: "flex", flexDirection: "column" }}>{plan.featured && <span style={popularBadge}>MOST POPULAR</span>}<h3 style={planTitle}>{plan.name}</h3><div style={priceStyle}>{plan.price}<small style={smallText}>{plan.period}</small></div><p style={copyStyle}>{plan.description}</p><ul style={{ paddingLeft: 20, lineHeight: 2, flex: 1 }}>{plan.features.map((feature) => <li key={feature}>{feature}</li>)}</ul><button type="button" onClick={() => onSelectPlan(plan.name)} style={plan.featured ? primaryButton : secondaryButton}>{plan.name === "Free" ? "Start Free" : `Choose ${plan.name}`}</button></article>)}</div></section>;
 }
 
-function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusinessDetailsChanged, logoVersion }) {
+function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusinessDetailsChanged, logoVersion, statusColourSettings, setStatusColourSettings, statusColoursLoading, statusColoursSaving, statusColoursMessage, statusColoursError, saveStatusColourSettings }) {
   const [profile, setProfile] = useState(null);
   const [personalName, setPersonalName] = useState(account?.name || "");
   const [businessName, setBusinessName] = useState(account?.business || "");
@@ -4938,7 +4943,7 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
 
   const profileSectionGroups = [
     ["PROFILE", [["account-business-setup", "Business profile"], ["account-profile-personal", "Personal details"], ["account-profile-business", "Business details"]]],
-    ["BUSINESS SETUP", [["account-profile-payment", "Payment details"], ["account-profile-labour", "Production labour"], ["account-profile-configuration", "Business configuration"]]],
+    ["BUSINESS SETUP", [["account-profile-payment", "Payment details"], ["account-profile-labour", "Production labour"], ["account-profile-configuration", "Business configuration"], ["account-profile-calendar-colours", "Calendar colours"]]],
     ["CUSTOMISE", [["account-profile-custom-fields", "Custom fields"], ["account-profile-appearance", "Brand & appearance"]]],
     ["DATA & SAFETY", [["settings-backups", "Backups & restore"], ["settings-data", "Start fresh"]]],
     ["ACCOUNT", [["account-membership", "Membership"], ["plans-membership", "Plans & upgrades"], ["__logout__", "Log out"]]],
@@ -5150,6 +5155,19 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
           </div>
         )}
 
+        <div id="account-profile-calendar-colours" style={{ scrollMarginTop: 24, marginTop: 16, padding: 14, border: "1px solid " + BORDER, borderRadius: 12, background: "rgba(255,255,255,.025)" }}>
+          <small style={smallText}>CALENDAR COLOURS</small>
+          <p style={{ ...copyStyle, fontSize: 13, marginTop: 7 }}>Choose colours for appointments by status and fitting appointments. These are separate from job production statuses.</p>
+          {statusColoursLoading ? <p style={smallText}>Loading colours…</p> : <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, marginTop: 12 }}>
+            {Object.entries(statusColourSettings.appointmentColours).map(([status, colour]) => <label key={status} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "8px 10px", border: "1px solid " + BORDER, borderRadius: 8, color: TEXT, fontSize: 12 }}><span>{({ appointment: "Scheduled appointment", confirmed: "Confirmed", completed: "Completed", cancelled: "Cancelled", fitting: "Fitting" })[status] || status}</span><input type="color" aria-label={`${status} appointment colour`} value={colour} onChange={(event) => setStatusColourSettings((current) => ({ ...current, appointmentColours: { ...current.appointmentColours, [status]: event.target.value } }))} style={{ width: 42, height: 30, padding: 2, border: "1px solid " + BORDER, borderRadius: 6, background: SURFACE, cursor: "pointer" }} /></label>)}
+          </div>}
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 14 }}>
+            <button type="button" onClick={saveStatusColourSettings} disabled={statusColoursLoading || statusColoursSaving} style={{ ...primaryButton, width: "auto", minHeight: 40, marginTop: 0, padding: "0 14px", fontSize: 13 }}>{statusColoursSaving ? "Saving…" : "Save status colours"}</button>
+            {statusColoursMessage && <span role="status" style={{ color: "#86efac", fontSize: 12 }}>{statusColoursMessage}</span>}
+            {statusColoursError && <span role="alert" style={{ color: "#fecaca", fontSize: 12 }}>{statusColoursError}</span>}
+          </div>
+        </div>
+
         <div id="account-profile-custom-fields" style={{ scrollMarginTop: 24, marginTop: 22, paddingTop: 18, borderTop: "1px solid " + BORDER }}>
           <small style={smallText}>CUSTOM FIELDS</small>
           <p style={{ ...copyStyle, marginTop: 8 }}>These fields belong to your business profile and can later be used on People, Jobs, Appointments and Invoices.</p>
@@ -5181,6 +5199,16 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
 }
 
 function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdate, onLogoChange, onBusinessDetailsChanged, onMembership, onPlans, onLogout, logoVersion }) {
+  const DEFAULT_APPOINTMENT_COLOURS = {
+    appointment: "#1976D2", confirmed: "#166534", completed: "#6B7280", cancelled: "#9CA3AF", fitting: "#8B1E3F",
+  };
+  const [statusColourSettings, setStatusColourSettings] = useState({
+    appointmentColours: DEFAULT_APPOINTMENT_COLOURS,
+  });
+  const [statusColoursLoading, setStatusColoursLoading] = useState(true);
+  const [statusColoursSaving, setStatusColoursSaving] = useState(false);
+  const [statusColoursMessage, setStatusColoursMessage] = useState("");
+  const [statusColoursError, setStatusColoursError] = useState("");
   const [resetOpen, setResetOpen] = useState(false);
   const [confirmation, setConfirmation] = useState("");
   const [resetting, setResetting] = useState(false);
@@ -5202,7 +5230,7 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
     setBackupLoading(true);
     setBackupError("");
     try {
-      const response = await fetch("/api/database/backups", {
+      const response = await fetch("/api/bizzibuddi/auth/account-backups", {
         credentials: "same-origin",
         cache: "no-store",
       });
@@ -5218,7 +5246,64 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
 
   useEffect(() => {
     loadBackups();
+    let active = true;
+    fetch("/api/bizzibuddi/auth/business-profile", {
+      credentials: "same-origin",
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        const payload = await response.json();
+        if (!response.ok) {
+          throw new Error(payload?.error || `Unable to load status colours (${response.status})`);
+        }
+        return payload;
+      })
+      .then((payload) => {
+        if (!active) return;
+        const saved = payload?.profile?.statusColours || {};
+        setStatusColourSettings({
+          appointmentColours: { ...DEFAULT_APPOINTMENT_COLOURS, ...(saved.appointmentColours || {}) },
+        });
+      })
+      .catch((error) => {
+        if (active) setStatusColoursError(error instanceof Error ? error.message : "Unable to load status colours.");
+      })
+      .finally(() => { if (active) setStatusColoursLoading(false); });
+    return () => { active = false; };
   }, []);
+
+  async function saveStatusColourSettings() {
+    if (statusColoursSaving) return;
+    setStatusColoursSaving(true);
+    setStatusColoursError("");
+    setStatusColoursMessage("");
+    try {
+      const updated = {
+        appointmentColours: { ...DEFAULT_APPOINTMENT_COLOURS, ...statusColourSettings.appointmentColours },
+      };
+      const response = await fetch("/api/bizzibuddi/auth/business-profile", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ statusColours: updated }),
+      });
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(payload?.error || `Unable to save status colours (${response.status})`);
+      }
+      const saved = payload?.account?.statusColours || updated;
+      const confirmed = {
+        appointmentColours: { ...DEFAULT_APPOINTMENT_COLOURS, ...(saved.appointmentColours || {}) },
+      };
+      setStatusColourSettings(confirmed);
+      updateStatusColourSettings(confirmed);
+      setStatusColoursMessage("Status colours saved to this business account.");
+    } catch (error) {
+      setStatusColoursError(error instanceof Error ? error.message : "Unable to save status colours.");
+    } finally {
+      setStatusColoursSaving(false);
+    }
+  }
 
   function createBackup() {
     if (backupLoading || backupActionId) return;
@@ -5241,7 +5326,7 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
     setBackupError("");
     setBackupMessage("");
     try {
-      const response = await fetch("/api/database/backup", {
+      const response = await fetch("/api/bizzibuddi/auth/account-backups", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -5273,7 +5358,7 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
     setBackupError("");
     setBackupMessage("");
     try {
-      const response = await fetch(`/api/database/restore/${encodeURIComponent(backup.id)}`, {
+      const response = await fetch(`/api/bizzibuddi/auth/account-backups/${encodeURIComponent(backup.id)}/restore`, {
         method: "POST",
         credentials: "same-origin",
       });
@@ -5310,7 +5395,7 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
     setBackupError("");
     setBackupMessage("");
     try {
-      const response = await fetch(`/api/database/backups/${encodeURIComponent(backup.id)}`, {
+      const response = await fetch(`/api/bizzibuddi/auth/account-backups/${encodeURIComponent(backup.id)}`, {
         method: "PUT",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -5343,7 +5428,7 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
     setBackupError("");
     setBackupMessage("");
     try {
-      const response = await fetch(`/api/database/backups/${encodeURIComponent(backup.id)}`, {
+      const response = await fetch(`/api/bizzibuddi/auth/account-backups/${encodeURIComponent(backup.id)}`, {
         method: "DELETE",
         credentials: "same-origin",
       });
@@ -5384,7 +5469,7 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
         <h2 style={sectionHeading}>Settings.</h2>
         <p style={copyStyle}>Manage your profile, business setup, customisation, and data safety.</p>
       </div>
-      <BusinessSetupPanel account={account} onAccountUpdate={onAccountUpdate} onLogoChange={onLogoChange} onBusinessDetailsChanged={onBusinessDetailsChanged} logoVersion={logoVersion} />
+      <BusinessSetupPanel account={account} onAccountUpdate={onAccountUpdate} onLogoChange={onLogoChange} onBusinessDetailsChanged={onBusinessDetailsChanged} logoVersion={logoVersion} statusColourSettings={statusColourSettings} setStatusColourSettings={setStatusColourSettings} statusColoursLoading={statusColoursLoading} statusColoursSaving={statusColoursSaving} statusColoursMessage={statusColoursMessage} statusColoursError={statusColoursError} saveStatusColourSettings={saveStatusColourSettings} />
       <article id="settings-backups" style={{ ...reportCard, marginTop: 22 }}>
         <div style={reportCardHeading}>
           <div>
@@ -13090,6 +13175,76 @@ function CalendarPanel({
   const [deleting, setDeleting] = useState(false);
   const calendarSectionRefs = useRef({});
   const advancedScheduling = hasBizzibuddiFeature(account?.plan, "advancedScheduling");
+  const [appointmentColours, setAppointmentColours] = useState(
+    DEFAULT_APPOINTMENT_COLOURS
+  );
+  const [calendarLegendVisible, setCalendarLegendVisible] = useState(() => {
+    try {
+      return window.localStorage.getItem("bizzibuddi-calendar-legend-hidden") !== "true";
+    } catch {
+      return true;
+    }
+  });
+
+  function setCalendarLegendOpen(open) {
+    setCalendarLegendVisible(open);
+    try {
+      window.localStorage.setItem("bizzibuddi-calendar-legend-hidden", open ? "false" : "true");
+    } catch {
+      // The legend remains usable when browser storage is unavailable.
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+
+    const applyAppointmentColours = (settings) => {
+      if (active && settings?.appointmentColours) {
+        setAppointmentColours(settings.appointmentColours);
+      }
+    };
+
+    // Force a fresh read when the calendar mounts, avoiding a stale cached result.
+    loadStatusColourSettings({ force: true }).then(applyAppointmentColours);
+
+    // Keep this calendar in sync when the business changes its saved colour settings.
+    const handleStatusColoursUpdated = () => {
+      loadStatusColourSettings().then(applyAppointmentColours);
+    };
+
+    window.addEventListener(
+      "chrysalis-status-colours-updated",
+      handleStatusColoursUpdated
+    );
+
+    return () => {
+      active = false;
+      window.removeEventListener(
+        "chrysalis-status-colours-updated",
+        handleStatusColoursUpdated
+      );
+    };
+  }, []);
+
+  function getAppointmentColour(appointment) {
+    const status = String(appointment?.status || "Booked")
+      .trim()
+      .toLowerCase();
+
+    if (status === "booked" || status === "confirmed") {
+      return appointmentColours.confirmed;
+    }
+
+    if (status === "cancelled") {
+      return appointmentColours.cancelled;
+    }
+
+    if (status === "completed") {
+      return appointmentColours.completed;
+    }
+
+    return appointmentColours.appointment;
+  }
 
   useEffect(() => {
     if (!initialAppointmentId) return;
@@ -13218,7 +13373,7 @@ async function confirmDeleteAppointment() {
 
   return <section style={cardStyle(940)}>
     <button type="button" onClick={onBack} style={textButton}>← Back to business</button>
-    <div style={{ marginTop: 22 }}>
+    <div id="your-calendar" style={{ marginTop: 22, scrollMarginTop: 48 }}>
       <p style={eyebrowStyle}>CALENDAR</p>
       <h2 style={sectionHeading}>Your calendar.</h2>
       <p style={copyStyle}>Keep appointments, fittings, meetings and important business dates organised.</p>
@@ -13308,7 +13463,7 @@ async function confirmDeleteAppointment() {
               </strong>
               <span style={{ ...smallText, display: "block", marginTop: 3 }}>Visual scheduling calendar</span>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               {["month", "week", "day", "agenda"].map((view) => (
                 <button
                   key={view}
@@ -13319,6 +13474,51 @@ async function confirmDeleteAppointment() {
                   {view.charAt(0).toUpperCase() + view.slice(1)}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => setCalendarLegendOpen(!calendarLegendVisible)}
+                aria-label={calendarLegendVisible ? "Hide calendar colour legend" : "Show calendar colour legend"}
+                aria-expanded={calendarLegendVisible}
+                title="Calendar colour legend"
+                style={{ ...smallActionButton, width: 30, height: 30, minWidth: 30, padding: 0, borderRadius: "50%", fontWeight: 800, fontSize: 15, lineHeight: 1 }}
+              >i</button>
+              {calendarLegendVisible && (
+                <div
+                  role="region"
+                  aria-label="Calendar colour legend"
+                  style={{
+                    position: "absolute",
+                    top: "calc(100% + 9px)",
+                    right: 0,
+                    zIndex: 30,
+                    width: "min(270px, calc(100vw - 36px))",
+                    padding: "12px 14px",
+                    border: "1px solid " + BORDER,
+                    borderRadius: 12,
+                    background: "rgba(6,26,43,.97)",
+                    boxShadow: "0 8px 28px rgba(0,0,0,.32)",
+                    backdropFilter: "blur(10px)",
+                    color: TEXT,
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginBottom: 8 }}>
+                    <strong style={{ fontSize: 12 }}>Calendar colour legend</strong>
+                    <button type="button" onClick={() => setCalendarLegendOpen(false)} aria-label="Hide calendar colour legend" title="Hide legend" style={{ ...smallActionButton, padding: "3px 8px" }}>×</button>
+                  </div>
+                  {[
+                    ["Scheduled appointment", appointmentColours.appointment],
+                    ["Confirmed / booked", appointmentColours.confirmed],
+                    ["Completed", appointmentColours.completed],
+                    ["Cancelled", appointmentColours.cancelled],
+                    ["Fitting", appointmentColours.fitting],
+                  ].map(([label, colour]) => (
+                    <div key={label} style={{ display: "flex", alignItems: "center", gap: 9, padding: "4px 0", fontSize: 11, color: MUTED }}>
+                      <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, background: colour, flexShrink: 0 }} />
+                      {label}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -13389,7 +13589,18 @@ async function confirmDeleteAppointment() {
                             <div style={{ fontSize: 11, fontWeight: 700, color: isToday ? TEXT : MUTED }}>{date.getDate()}</div>
                             <div style={{ display: "grid", gap: 4, marginTop: 6 }}>
                               {items.slice(0, 3).map((appointment) => (
-                                <button key={appointment.id} type="button" onClick={() => { setSelectedAppointment(appointment); setShowForm(false); requestAnimationFrame(() => document.getElementById("calendar-appointments")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} style={{ width: "100%", textAlign: "left", border: "1px solid rgba(0,180,219,.35)", borderRadius: 6, padding: "5px 6px", background: "rgba(0,180,219,.10)", color: TEXT, cursor: "pointer", fontSize: 10, lineHeight: 1.25 }}>
+                                <button key={appointment.id} type="button" onClick={() => { setSelectedAppointment(appointment); setShowForm(false); requestAnimationFrame(() => document.getElementById("calendar-appointments")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} style={{
+  width: "100%",
+  textAlign: "left",
+  border: `1px solid ${getAppointmentColour(appointment)}88`,
+  borderRadius: 6,
+  padding: "5px 6px",
+  background: `${getAppointmentColour(appointment)}22`,
+  color: TEXT,
+  cursor: "pointer",
+  fontSize: 10,
+  lineHeight: 1.25,
+}}>
                                   <strong style={{ display: "block", minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{appointment.time || "All day"}</strong>
                                   <span style={{ display: "block", minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{appointment.title || "Appointment"}</span>
                                 </button>
@@ -13437,7 +13648,22 @@ async function confirmDeleteAppointment() {
                           </div>
                           <div style={{ display: "grid", gap: 8, padding: 10 }}>
                             {items.length > 0 ? items.map((appointment) => (
-                              <button key={appointment.id} type="button" onClick={() => { setSelectedAppointment(appointment); setShowForm(false); requestAnimationFrame(() => document.getElementById("calendar-appointments")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} style={{ display: "block", width: "100%", minWidth: 0, boxSizing: "border-box", whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word", textAlign: "left", border: "1px solid rgba(0,180,219,.40)", borderRadius: 8, padding: 9, background: "rgba(0,180,219,.10)", color: TEXT, cursor: "pointer" }}>
+                              <button key={appointment.id} type="button" onClick={() => { setSelectedAppointment(appointment); setShowForm(false); requestAnimationFrame(() => document.getElementById("calendar-appointments")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} style={{
+  display: "block",
+  width: "100%",
+  minWidth: 0,
+  boxSizing: "border-box",
+  whiteSpace: "normal",
+  overflowWrap: "anywhere",
+  wordBreak: "break-word",
+  textAlign: "left",
+  border: `1px solid ${getAppointmentColour(appointment)}88`,
+  borderRadius: 8,
+  padding: 9,
+  background: `${getAppointmentColour(appointment)}22`,
+  color: TEXT,
+  cursor: "pointer",
+}}>
                                 <strong style={{ display: "block", fontSize: 12, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{appointment.time || "All day"}</strong>
                                 <span style={{ display: "block", minWidth: 0, marginTop: 3, fontSize: 12, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{appointment.title || "Appointment"}</span>
                                 {appointment.personName && <span style={{ display: "block", minWidth: 0, marginTop: 3, color: MUTED, fontSize: 10, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{appointment.personName}</span>}
@@ -15215,6 +15441,7 @@ const workspaceSubnav = {
     ["account-payment", "Payment details", "account", "account-profile-payment"],
     ["account-labour", "Production labour", "account", "account-profile-labour"],
     ["account-configuration", "Business configuration", "account", "account-profile-configuration"],
+    ["account-calendar-colours", "Calendar colours", "account", "account-profile-calendar-colours"],
     ["account-custom-fields", "Custom fields", "account", "account-profile-custom-fields"],
     ["account-appearance", "Brand & appearance", "account", "account-profile-appearance"],
     ["account-backups", "Backups & restore", "account", "settings-backups"],

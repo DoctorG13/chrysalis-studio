@@ -1,3 +1,7 @@
+### Added
+- Added business-level configurable colours for calendar appointments and fittings.
+- Added a collapsible calendar colour key with a saved visibility preference.
+- Added workspace database persistence for appointment colour preferences through the authenticated business-profile API.
 
 # Unreleased — BizziBuddi seven-day weather forecast regression
 
