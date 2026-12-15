@@ -982,6 +982,13 @@ const MIGRATIONS = [
       ALTER TABLE workspaces ADD COLUMN appearance_mode TEXT NOT NULL DEFAULT 'dark';
     `,
   },
+  {
+    version: 40,
+    name: "bizzibuddi-workspace-status-colour-preferences",
+    sql: `
+      ALTER TABLE workspaces ADD COLUMN status_colours_json TEXT NOT NULL DEFAULT '{}';
+    `,
+  },
 ];
 
 function assertSupportedNode() {

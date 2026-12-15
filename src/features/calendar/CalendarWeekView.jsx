@@ -181,6 +181,7 @@ export default function CalendarWeekView({
   weekDate,
   clients = [],
   jobs = [],
+  appointmentColours = {},
   onSelectDate,
   onOpenAppointment,
   onOpenClient,
@@ -675,11 +676,19 @@ export default function CalendarWeekView({
                           record?.id
                         );
 
+                    const appointmentStatus = String(item.appointment?.status || "Scheduled").trim().toLowerCase();
                     const background =
-                      item.type ===
-                      "appointment"
-                        ? "#1976D2"
-                        : "#8B1E3F";
+                      item.type === "appointment"
+                        ? ["confirmed", "booked"].includes(appointmentStatus)
+                          ? appointmentColours.confirmed || "#166534"
+                          : appointmentStatus === "completed"
+                            ? appointmentColours.completed || "#6B7280"
+                            : appointmentStatus === "cancelled"
+                              ? appointmentColours.cancelled || "#9CA3AF"
+                              : appointmentColours.appointment || "#1976D2"
+                        : item.type === "fitting"
+                          ? appointmentColours.fitting || "#8B1E3F"
+                          : "#8B1E3F";
 
                     return (
                       <button
