@@ -1,3 +1,8 @@
+# Unreleased — Workspace navigation correction
+
+### Fixed
+- Removed the redundant Calendar / Appointments quick-navigation panel and floating Ask Buddi launcher, preserving access through the approved workspace navigation.
+
 ### Added
 - Added business-level configurable colours for calendar appointments and fittings.
 - Added a collapsible calendar colour key with a saved visibility preference.
