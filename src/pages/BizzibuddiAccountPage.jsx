@@ -2381,18 +2381,6 @@ export default function BizzibuddiAccountPage() {
               }
         `}</style>
 
-        {account && (
-          <button
-            type="button"
-            className={view === "dashboard" ? "bizzibuddi-buddi-launcher dashboard" : "bizzibuddi-buddi-launcher"}
-            aria-label="Open Ask Buddi"
-            onClick={() => (view === "buddi" ? selectView("dashboard") : openBuddi())}
-            style={buddiFloatingButton}
-          >
-            <BizziBuddiLogo size={32} dark showWordmark={false} />
-            <span>Ask Buddi</span>
-          </button>
-        )}
         <footer style={footerStyle}>Account authentication is live · People, Jobs, Calendar, Finance, Automation, Production and Reports are now account-backed · <a href="/bizzibuddi" style={{ color: RED }}>Return to BizziBuddi</a></footer>
       </div>
     </main>
@@ -13397,14 +13385,6 @@ async function confirmDeleteAppointment() {
           <span style={advancedBadge}>PROFESSIONAL</span>
         </div>
       )}
-    <div style={{ position: "sticky", top: 70, zIndex: 9, marginTop: 16, padding: "8px 10px", border: "1px solid " + BORDER, borderRadius: 12, background: "rgba(13,38,60,.97)", backdropFilter: "blur(12px)", boxShadow: "0 10px 24px rgba(0,0,0,.18)" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
-        <span style={{ ...smallText, fontWeight: 800, marginRight: 3 }}>CALENDAR</span>
-        <button type="button" onClick={() => scrollToCalendarSection("calendar")} style={smallActionButton}>Calendar</button>
-        <button type="button" onClick={() => scrollToCalendarSection("appointments")} style={{ ...smallActionButton, borderColor: BORDER, color: MUTED }}>Appointments · {appointments.length}</button>
-      </div>
-    </div>
-
     </div>
 
 
