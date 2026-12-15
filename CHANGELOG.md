@@ -1,3 +1,15 @@
+# Unreleased — Restore account backup API integration
+
+### Fixed
+- Restored the authenticated account-scoped backup API handlers required by the Settings backup screen.
+- Added the account backup storage module used for create, list, rename, delete and restore operations.
+- Kept backup records scoped to the signed-in account and preserved workspace identity, credentials, sessions and subscription state during restore.
+- Kept the production gateway's direct BizziBuddi-auth route handling; no legacy whole-database restore route is substituted.
+
+### Validation
+- Source integration completed against the current `main` branch.
+- Runtime two-account isolation, restore rollback, photo/logo recovery, production build and browser acceptance tests remain required before merge or deployment.
+
 # Unreleased — Workspace navigation correction
 
 ### Fixed
