@@ -1,7 +1,7 @@
 ### Added
-- Added account-scoped editable colours for job workflow statuses and calendar appointment statuses.
-- Added a collapsible calendar status legend with per-business hidden-state preference.
-- Added workspace database persistence for status colour preferences through the authenticated business-profile API.
+- Added business-level configurable colours for calendar appointments and fittings.
+- Added a collapsible calendar colour key with a saved visibility preference.
+- Added workspace database persistence for appointment colour preferences through the authenticated business-profile API.
 
 # Unreleased — BizziBuddi seven-day weather forecast regression
 
