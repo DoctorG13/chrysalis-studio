@@ -218,6 +218,7 @@ Run:
 
 ```bash
 npm run test:workflow
+npm run test:account-backups
 ```
 
 This performs static workflow-contract checks for:
