@@ -221,9 +221,9 @@ assertContains(auth, 'url.pathname === "/api/bizzibuddi/auth/account-backups"', 
 assertContains(auth, 'account-backups\\/([^/]+)\\/restore', "account backup restore API route");
 assertContains(auth, "renameAccountBackup(BACKUP_DIR", "account backup rename API route");
 assertContains(auth, "deleteAccountBackup(BACKUP_DIR", "account backup delete API route");
-assertContains(accountBackups, 'd.accountId!==safeUserId(userId)', "backup ownership check");
-assertContains(accountBackups, "row.user_id!==uid", "cross-account restore protection");
-assertContains(accountBackups, "workspace.id!==d.workspaceId", "workspace identity restore protection");
+assertContains(accountBackups, "data.accountId !== safeUserId(userId)", "backup ownership check");
+assertContains(accountBackups, "row.user_id !== uid", "cross-account restore protection");
+assertContains(accountBackups, "workspace.id !== data.workspaceId", "workspace identity restore protection");
 assertContains(page, "/api/bizzibuddi/auth/account-backups", "settings backup UI API contract");
 assertContains(production, "handleBizziBuddiAuthRequest(request, response)", "production gateway dispatches authenticated BizziBuddi routes");
 assertContains(auth, "validateAccountBackup(db, user.id, BACKUP_DIR, backupId)", "validate restore package before creating safety backup");
