@@ -6,9 +6,18 @@
 - Kept backup records scoped to the signed-in account and preserved workspace identity, credentials, sessions and subscription state during restore.
 - Kept the production gateway's direct BizziBuddi-auth route handling; no legacy whole-database restore route is substituted.
 
+### Fixed
+- Stage restored job photos and business logos before changing live files, then swap them as part of the database restore transaction with rollback on failure.
+- Validate backup ownership, workspace identity, table schemas, photo records and file payloads before creating the pre-restore safety backup.
+- Include workspace status-colour preferences in account backups.
+- Keep backup photo files matched to their account-owned database records.
+
+### Added
+- Added `npm run test:account-backups` for isolated SQLite account backup, restore, photo, logo and cross-account protection coverage.
+
 ### Validation
-- Source integration completed against the current `main` branch.
-- Runtime two-account isolation, restore rollback, photo/logo recovery, production build and browser acceptance tests remain required before merge or deployment.
+- Source-level workflow assertions updated.
+- Runtime test, production build and browser acceptance tests must pass before merge or deployment.
 
 # Unreleased — Workspace navigation correction
 
