@@ -226,3 +226,10 @@ assertContains(accountBackups, "row.user_id!==uid", "cross-account restore prote
 assertContains(accountBackups, "workspace.id!==d.workspaceId", "workspace identity restore protection");
 assertContains(page, "/api/bizzibuddi/auth/account-backups", "settings backup UI API contract");
 assertContains(production, "handleBizziBuddiAuthRequest(request, response)", "production gateway dispatches authenticated BizziBuddi routes");
+assertContains(auth, "validateAccountBackup(db, user.id, BACKUP_DIR, backupId)", "validate restore package before creating safety backup");
+assertContains(auth, "photosRestored: restored.photosRestored", "restore response matches Settings UI");
+assertContains(accountBackups, '"status_colours_json"', "workspace status colour preferences are backed up");
+assertContains(accountBackups, "rollbackSwap(photoSwap)", "photo files roll back when restore fails");
+assertContains(accountBackups, "rollbackSwap(logoSwap)", "business logo rolls back when restore fails");
+assertContains(accountBackups, "BEGIN IMMEDIATE", "account restore uses a database transaction");
+
