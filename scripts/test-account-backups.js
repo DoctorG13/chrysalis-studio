@@ -79,6 +79,22 @@ try {
   writeFileSync(photoPath, Buffer.from("changed-photo"));
   writeFileSync(logoPath, Buffer.from("changed-logo"));
 
+  const failingDatabase = {
+    prepare: (...args) => db.prepare(...args),
+    exec: (statement) => {
+      if (statement === "COMMIT;") throw new Error("Simulated commit failure for rollback coverage.");
+      return db.exec(statement);
+    },
+  };
+  assert.throws(
+    () => restoreAccountBackup(failingDatabase, accountA, backupDirectory, dataDirectory, backup.id),
+    /Simulated commit failure/,
+  );
+  assert.equal(db.prepare("SELECT name FROM workspaces WHERE owner_user_id = ?").get(accountA).name, "Changed business");
+  assert.equal(db.prepare("SELECT payload FROM bizzibuddi_people WHERE id = ?").get("person-a").payload, "changed");
+  assert.deepEqual(readFileSync(photoPath), Buffer.from("changed-photo"));
+  assert.deepEqual(readFileSync(logoPath), Buffer.from("changed-logo"));
+
   const restored = restoreAccountBackup(db, accountA, backupDirectory, dataDirectory, backup.id);
   assert.equal(restored.restored, true);
   assert.equal(restored.photosRestored, true);
