@@ -13,7 +13,7 @@
 - Keep backup photo files matched to their account-owned database records.
 
 ### Added
-- Added `npm run test:account-backups` for isolated SQLite account backup, restore, photo, logo and cross-account protection coverage.
+- Added `npm run test:account-backups` for isolated SQLite account backup, restore, photo, logo, cross-account protection and simulated commit-failure rollback coverage.
 
 ### Validation
 - Source-level workflow assertions updated.
