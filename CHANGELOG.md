@@ -13,6 +13,7 @@
 - Keep backup photo files matched to their account-owned database records.
 
 ### Added
+- Include account-owned legacy archive records and migration metadata in backup, validation and restore; runtime coverage verifies both tables round-trip without affecting another account.
 - Added `npm run test:account-backups` for isolated SQLite account backup, restore, photo, logo, cross-account protection and simulated commit-failure rollback coverage.
 
 ### Validation
