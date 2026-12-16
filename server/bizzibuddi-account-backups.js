@@ -1,7 +1,7 @@
 import { gzipSync, gunzipSync } from "node:zlib";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, join, relative, resolve, sep } from "node:path";
+import { basename, join, relative, sep } from "node:path";
 
 const TABLES = ["bizzibuddi_people","bizzibuddi_jobs","bizzibuddi_calendar","bizzibuddi_invoices","bizzibuddi_payments","bizzibuddi_automation_events","bizzibuddi_production","bizzibuddi_measurements","bizzibuddi_production_task_templates","bizzibuddi_production_time_entries","bizzibuddi_expenses","bizzibuddi_custom_field_definitions","bizzibuddi_custom_field_values","bizzibuddi_job_payments","bizzibuddi_quotes","bizzibuddi_invoice_line_items","bizzibuddi_document_profile_history","bizzibuddi_job_photos"];
 const WORKSPACE_FIELDS = ["name","business_type","terminology_json","business_phone","business_email","business_address","business_website","default_hourly_rate_cents","default_charge_out_hourly_rate_cents","tax_registered","tax_label","tax_rate_basis_points","tax_registration_number","payment_bank_account_name","payment_bank_bsb","payment_bank_account_number","payment_payid","payment_instructions","payment_methods_json","accent_color","appearance_mode","status_colours_json"];
