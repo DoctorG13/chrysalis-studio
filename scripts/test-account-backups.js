@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  createAccountBackup,
+  listAccountBackups,
+  restoreAccountBackup,
+  validateAccountBackup,
+} from "../server/bizzibuddi-account-backups.js";
+
+const tables = [
+  "bizzibuddi_people","bizzibuddi_jobs","bizzibuddi_calendar","bizzibuddi_invoices",
+  "bizzibuddi_payments","bizzibuddi_automation_events","bizzibuddi_production",
+  "bizzibuddi_measurements","bizzibuddi_production_task_templates",
+  "bizzibuddi_production_time_entries","bizzibuddi_expenses",
+  "bizzibuddi_custom_field_definitions","bizzibuddi_custom_field_values",
+  "bizzibuddi_job_payments","bizzibuddi_quotes","bizzibuddi_invoice_line_items",
+  "bizzibuddi_document_profile_history","bizzibuddi_job_photos",
+];
+
+const root = mkdtempSync(join(tmpdir(), "bizzibuddi-account-backups-"));
+const dataDirectory = join(root, "data");
+const backupDirectory = join(dataDirectory, "backups");
+const db = new DatabaseSync(":memory:");
+const accountA = "account-a";
+const accountB = "account-b";
+const photoId = "11111111-1111-4111-8111-111111111111";
+const photoName = photoId + ".png";
+const photoBytes = Buffer.from("account-a-photo-original");
+const logoBytes = Buffer.from("account-a-logo-original");
+
+function insertRow(table, id, userId, payload) {
+  if (table === "bizzibuddi_job_photos") {
+    db.prepare("INSERT INTO bizzibuddi_job_photos (id,user_id,job_id,category,caption,storage_name,content_type,file_size,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)")
+      .run(id, userId, "job-a", "Before", "Original photo", photoName, "image/png", photoBytes.length, "2026-12-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z");
+    return;
+  }
+  db.prepare('INSERT INTO "' + table + '" (id,user_id,payload) VALUES (?,?,?)').run(id, userId, payload);
+}
+
+try {
+  db.exec("CREATE TABLE workspaces (id TEXT PRIMARY KEY, owner_user_id TEXT UNIQUE, name TEXT, business_type TEXT, terminology_json TEXT, business_phone TEXT, business_email TEXT, business_address TEXT, business_website TEXT, default_hourly_rate_cents INTEGER, default_charge_out_hourly_rate_cents INTEGER, tax_registered INTEGER, tax_label TEXT, tax_rate_basis_points INTEGER, tax_registration_number TEXT, payment_bank_account_name TEXT, payment_bank_bsb TEXT, payment_bank_account_number TEXT, payment_payid TEXT, payment_instructions TEXT, payment_methods_json TEXT, accent_color TEXT, appearance_mode TEXT, status_colours_json TEXT, updated_at TEXT)");
+  db.prepare("INSERT INTO workspaces (id,owner_user_id,name,status_colours_json,updated_at) VALUES (?,?,?,?,?)")
+    .run("workspace-a", accountA, "Original business", '{"appointment":"#123456"}', "2026-12-01T00:00:00.000Z");
+  db.prepare("INSERT INTO workspaces (id,owner_user_id,name,status_colours_json,updated_at) VALUES (?,?,?,?,?)")
+    .run("workspace-b", accountB, "Other business", '{"appointment":"#abcdef"}', "2026-12-01T00:00:00.000Z");
+
+  for (const table of tables) {
+    if (table === "bizzibuddi_job_photos") {
+      db.exec("CREATE TABLE bizzibuddi_job_photos (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,job_id TEXT NOT NULL,category TEXT NOT NULL,caption TEXT NOT NULL,storage_name TEXT NOT NULL,content_type TEXT NOT NULL,file_size INTEGER NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)");
+    } else {
+      db.exec('CREATE TABLE "' + table + '" (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,payload TEXT NOT NULL DEFAULT \'\')');
+    }
+  }
+
+  insertRow("bizzibuddi_people", "person-a", accountA, "original");
+  insertRow("bizzibuddi_jobs", "job-a-row", accountA, "original");
+  insertRow("bizzibuddi_jobs", "job-b-row", accountB, "must-survive");
+  insertRow("bizzibuddi_job_photos", photoId, accountA, "");
+  const photoPath = join(dataDirectory, "job-photos", accountA, "job-a", photoName);
+  const logoPath = join(dataDirectory, "business-logos", accountA + ".img");
+  mkdirSync(join(dataDirectory, "job-photos", accountA, "job-a"), { recursive: true });
+  mkdirSync(join(dataDirectory, "business-logos"), { recursive: true });
+  writeFileSync(photoPath, photoBytes);
+  writeFileSync(logoPath, logoBytes);
+
+  const backup = createAccountBackup(db, accountA, dataDirectory, backupDirectory, "Acceptance test", "manual");
+  assert.equal(listAccountBackups(backupDirectory, accountA).length, 1);
+  assert.equal(listAccountBackups(backupDirectory, accountB).length, 0);
+  assert.equal(validateAccountBackup(db, accountA, backupDirectory, backup.id).id, backup.id);
+  assert.throws(() => validateAccountBackup(db, accountB, backupDirectory, backup.id), /different account/);
+
+  db.prepare("UPDATE workspaces SET name = ?, status_colours_json = ? WHERE owner_user_id = ?")
+    .run("Changed business", '{"appointment":"#654321"}', accountA);
+  db.prepare("UPDATE bizzibuddi_people SET payload = ? WHERE id = ?").run("changed", "person-a");
+  insertRow("bizzibuddi_jobs", "new-job-row", accountA, "new data");
+  writeFileSync(photoPath, Buffer.from("changed-photo"));
+  writeFileSync(logoPath, Buffer.from("changed-logo"));
+
+  const restored = restoreAccountBackup(db, accountA, backupDirectory, dataDirectory, backup.id);
+  assert.equal(restored.restored, true);
+  assert.equal(restored.photosRestored, true);
+  assert.equal(restored.logoRestored, true);
+  assert.equal(db.prepare("SELECT name FROM workspaces WHERE owner_user_id = ?").get(accountA).name, "Original business");
+  assert.equal(db.prepare("SELECT status_colours_json FROM workspaces WHERE owner_user_id = ?").get(accountA).status_colours_json, '{"appointment":"#123456"}');
+  assert.equal(db.prepare("SELECT payload FROM bizzibuddi_people WHERE id = ?").get("person-a").payload, "original");
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM bizzibuddi_jobs WHERE user_id = ?").get(accountA).count, 1);
+  assert.equal(db.prepare("SELECT payload FROM bizzibuddi_jobs WHERE id = ?").get("job-b-row").payload, "must-survive");
+  assert.deepEqual(readFileSync(photoPath), photoBytes);
+  assert.deepEqual(readFileSync(logoPath), logoBytes);
+
+  console.log("BizziBuddi account backup runtime tests passed.");
+} finally {
+  db.close();
+  rmSync(root, { recursive: true, force: true });
+}
