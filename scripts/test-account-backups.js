@@ -17,7 +17,7 @@ const tables = [
   "bizzibuddi_production_time_entries","bizzibuddi_expenses",
   "bizzibuddi_custom_field_definitions","bizzibuddi_custom_field_values",
   "bizzibuddi_job_payments","bizzibuddi_quotes","bizzibuddi_invoice_line_items",
-  "bizzibuddi_document_profile_history","bizzibuddi_job_photos",
+  "bizzibuddi_document_profile_history","bizzibuddi_legacy_archive","bizzibuddi_legacy_metadata","bizzibuddi_job_photos",
 ];
 
 const root = mkdtempSync(join(tmpdir(), "bizzibuddi-account-backups-"));
@@ -37,6 +37,16 @@ function insertRow(table, id, userId, payload) {
       .run(id, userId, "job-a", "Before", "Original photo", photoName, "image/png", photoBytes.length, "2026-12-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z");
     return;
   }
+  if (table === "bizzibuddi_legacy_archive") {
+    db.prepare("INSERT INTO bizzibuddi_legacy_archive (id,user_id,source_table,source_id,raw_json,raw_sha256,excluded_from_live,exclusion_reason,archived_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run(id, userId, "clients", "legacy-client-1", payload, "sha256-" + id, 0, "", "2026-12-01T00:00:00.000Z");
+    return;
+  }
+  if (table === "bizzibuddi_legacy_metadata") {
+    db.prepare("INSERT INTO bizzibuddi_legacy_metadata (id,user_id,entity_type,entity_id,source_table,source_id,metadata_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run(id, userId, "person", "legacy-client-1", "clients", "legacy-client-1", payload, "2026-12-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z");
+    return;
+  }
   db.prepare('INSERT INTO "' + table + '" (id,user_id,payload) VALUES (?,?,?)').run(id, userId, payload);
 }
 
@@ -50,6 +60,10 @@ try {
   for (const table of tables) {
     if (table === "bizzibuddi_job_photos") {
       db.exec("CREATE TABLE bizzibuddi_job_photos (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,job_id TEXT NOT NULL,category TEXT NOT NULL,caption TEXT NOT NULL,storage_name TEXT NOT NULL,content_type TEXT NOT NULL,file_size INTEGER NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)");
+    } else if (table === "bizzibuddi_legacy_archive") {
+      db.exec("CREATE TABLE bizzibuddi_legacy_archive (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,source_table TEXT NOT NULL,source_id TEXT NOT NULL,raw_json TEXT NOT NULL,raw_sha256 TEXT NOT NULL,excluded_from_live INTEGER NOT NULL,exclusion_reason TEXT NOT NULL,archived_at TEXT NOT NULL)");
+    } else if (table === "bizzibuddi_legacy_metadata") {
+      db.exec("CREATE TABLE bizzibuddi_legacy_metadata (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL,source_table TEXT NOT NULL,source_id TEXT NOT NULL,metadata_json TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)");
     } else {
       db.exec('CREATE TABLE "' + table + '" (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,payload TEXT NOT NULL DEFAULT \'\')');
     }
@@ -58,6 +72,10 @@ try {
   insertRow("bizzibuddi_people", "person-a", accountA, "original");
   insertRow("bizzibuddi_jobs", "job-a-row", accountA, "original");
   insertRow("bizzibuddi_jobs", "job-b-row", accountB, "must-survive");
+  insertRow("bizzibuddi_legacy_archive", "archive-a", accountA, "{\\"legacy\\":\\"preserve me\\"}");
+  insertRow("bizzibuddi_legacy_archive", "archive-b", accountB, "{\\"legacy\\":\\"other account\\"}");
+  insertRow("bizzibuddi_legacy_metadata", "metadata-a", accountA, "{\\"note\\":\\"preserve metadata\\"}");
+  insertRow("bizzibuddi_legacy_metadata", "metadata-b", accountB, "{\\"note\\":\\"other account\\"}");
   insertRow("bizzibuddi_job_photos", photoId, accountA, "");
   const photoPath = join(dataDirectory, "job-photos", accountA, "job-a", photoName);
   const logoPath = join(dataDirectory, "business-logos", accountA + ".img");
@@ -75,6 +93,8 @@ try {
   db.prepare("UPDATE workspaces SET name = ?, status_colours_json = ? WHERE owner_user_id = ?")
     .run("Changed business", '{"appointment":"#654321"}', accountA);
   db.prepare("UPDATE bizzibuddi_people SET payload = ? WHERE id = ?").run("changed", "person-a");
+  db.prepare("UPDATE bizzibuddi_legacy_archive SET raw_json = ? WHERE id = ?").run("{\\"legacy\\":\\"changed\\"}", "archive-a");
+  db.prepare("UPDATE bizzibuddi_legacy_metadata SET metadata_json = ? WHERE id = ?").run("{\\"note\\":\\"changed\\"}", "metadata-a");
   insertRow("bizzibuddi_jobs", "new-job-row", accountA, "new data");
   writeFileSync(photoPath, Buffer.from("changed-photo"));
   writeFileSync(logoPath, Buffer.from("changed-logo"));
@@ -102,6 +122,12 @@ try {
   assert.equal(db.prepare("SELECT name FROM workspaces WHERE owner_user_id = ?").get(accountA).name, "Original business");
   assert.equal(db.prepare("SELECT status_colours_json FROM workspaces WHERE owner_user_id = ?").get(accountA).status_colours_json, '{"appointment":"#123456"}');
   assert.equal(db.prepare("SELECT payload FROM bizzibuddi_people WHERE id = ?").get("person-a").payload, "original");
+  assert.equal(db.prepare("SELECT raw_json FROM bizzibuddi_legacy_archive WHERE id = ?").get("archive-a").raw_json, "{\\"legacy\\":\\"preserve me\\"}");
+  assert.equal(db.prepare("SELECT metadata_json FROM bizzibuddi_legacy_metadata WHERE id = ?").get("metadata-a").metadata_json, "{\\"note\\":\\"preserve metadata\\"}");
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM bizzibuddi_legacy_archive WHERE user_id = ?").get(accountA).count, 1);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM bizzibuddi_legacy_metadata WHERE user_id = ?").get(accountA).count, 1);
+  assert.equal(db.prepare("SELECT raw_json FROM bizzibuddi_legacy_archive WHERE id = ?").get("archive-b").raw_json, "{\\"legacy\\":\\"other account\\"}");
+  assert.equal(db.prepare("SELECT metadata_json FROM bizzibuddi_legacy_metadata WHERE id = ?").get("metadata-b").metadata_json, "{\\"note\\":\\"other account\\"}");
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM bizzibuddi_jobs WHERE user_id = ?").get(accountA).count, 1);
   assert.equal(db.prepare("SELECT payload FROM bizzibuddi_jobs WHERE id = ?").get("job-b-row").payload, "must-survive");
   assert.deepEqual(readFileSync(photoPath), photoBytes);
