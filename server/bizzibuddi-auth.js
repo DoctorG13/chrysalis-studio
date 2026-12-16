@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { BIZZI_BUDDI_FIELD_TYPES, BIZZI_BUDDI_INDUSTRY_TEMPLATES } from "./bizzibuddi-business-config.js";
 import { askBuddiOpenAI } from "./buddi-ai.js";
 import { fromCents, toCents } from "../shared/money.js";
-import { createAccountBackup, listAccountBackups, restoreAccountBackup, deleteAccountBackup, renameAccountBackup } from "./bizzibuddi-account-backups.js";
+import { createAccountBackup, listAccountBackups, restoreAccountBackup, validateAccountBackup, deleteAccountBackup, renameAccountBackup } from "./bizzibuddi-account-backups.js";
 
 const COOKIE_NAME = "bizzibuddi_session";
 const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
@@ -5412,10 +5412,19 @@ export async function handleBizziBuddiAuthRequest(request, response) {
         return true;
       }
       const backupId = decodeURIComponent(accountBackupRestore[1]);
-      const safetyBackup = createAccountBackup(getDatabase(), user.id, DATA_DIR, BACKUP_DIR,
+      const db = getDatabase();
+      validateAccountBackup(db, user.id, BACKUP_DIR, backupId);
+      const safetyBackup = createAccountBackup(db, user.id, DATA_DIR, BACKUP_DIR,
         "Safety backup before restore", "safety");
-      const restored = restoreAccountBackup(getDatabase(), user.id, BACKUP_DIR, DATA_DIR, backupId);
-      sendJson(response, 200, { ok: true, authenticated: true, restored, safetyBackup });
+      const restored = restoreAccountBackup(db, user.id, BACKUP_DIR, DATA_DIR, backupId);
+      sendJson(response, 200, {
+        ok: true,
+        authenticated: true,
+        restored,
+        photosRestored: restored.photosRestored,
+        logoRestored: restored.logoRestored,
+        safetyBackup,
+      });
       return true;
     }
 
