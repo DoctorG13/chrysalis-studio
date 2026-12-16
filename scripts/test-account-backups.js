@@ -72,10 +72,10 @@ try {
   insertRow("bizzibuddi_people", "person-a", accountA, "original");
   insertRow("bizzibuddi_jobs", "job-a-row", accountA, "original");
   insertRow("bizzibuddi_jobs", "job-b-row", accountB, "must-survive");
-  insertRow("bizzibuddi_legacy_archive", "archive-a", accountA, "{\\"legacy\\":\\"preserve me\\"}");
-  insertRow("bizzibuddi_legacy_archive", "archive-b", accountB, "{\\"legacy\\":\\"other account\\"}");
-  insertRow("bizzibuddi_legacy_metadata", "metadata-a", accountA, "{\\"note\\":\\"preserve metadata\\"}");
-  insertRow("bizzibuddi_legacy_metadata", "metadata-b", accountB, "{\\"note\\":\\"other account\\"}");
+  insertRow("bizzibuddi_legacy_archive", "archive-a", accountA, "legacy archive original");
+  insertRow("bizzibuddi_legacy_archive", "archive-b", accountB, "other account archive");
+  insertRow("bizzibuddi_legacy_metadata", "metadata-a", accountA, "legacy metadata original");
+  insertRow("bizzibuddi_legacy_metadata", "metadata-b", accountB, "other account metadata");
   insertRow("bizzibuddi_job_photos", photoId, accountA, "");
   const photoPath = join(dataDirectory, "job-photos", accountA, "job-a", photoName);
   const logoPath = join(dataDirectory, "business-logos", accountA + ".img");
@@ -93,8 +93,8 @@ try {
   db.prepare("UPDATE workspaces SET name = ?, status_colours_json = ? WHERE owner_user_id = ?")
     .run("Changed business", '{"appointment":"#654321"}', accountA);
   db.prepare("UPDATE bizzibuddi_people SET payload = ? WHERE id = ?").run("changed", "person-a");
-  db.prepare("UPDATE bizzibuddi_legacy_archive SET raw_json = ? WHERE id = ?").run("{\\"legacy\\":\\"changed\\"}", "archive-a");
-  db.prepare("UPDATE bizzibuddi_legacy_metadata SET metadata_json = ? WHERE id = ?").run("{\\"note\\":\\"changed\\"}", "metadata-a");
+  db.prepare("UPDATE bizzibuddi_legacy_archive SET raw_json = ? WHERE id = ?").run("legacy archive changed", "archive-a");
+  db.prepare("UPDATE bizzibuddi_legacy_metadata SET metadata_json = ? WHERE id = ?").run("legacy metadata changed", "metadata-a");
   insertRow("bizzibuddi_jobs", "new-job-row", accountA, "new data");
   writeFileSync(photoPath, Buffer.from("changed-photo"));
   writeFileSync(logoPath, Buffer.from("changed-logo"));
@@ -122,12 +122,12 @@ try {
   assert.equal(db.prepare("SELECT name FROM workspaces WHERE owner_user_id = ?").get(accountA).name, "Original business");
   assert.equal(db.prepare("SELECT status_colours_json FROM workspaces WHERE owner_user_id = ?").get(accountA).status_colours_json, '{"appointment":"#123456"}');
   assert.equal(db.prepare("SELECT payload FROM bizzibuddi_people WHERE id = ?").get("person-a").payload, "original");
-  assert.equal(db.prepare("SELECT raw_json FROM bizzibuddi_legacy_archive WHERE id = ?").get("archive-a").raw_json, "{\\"legacy\\":\\"preserve me\\"}");
-  assert.equal(db.prepare("SELECT metadata_json FROM bizzibuddi_legacy_metadata WHERE id = ?").get("metadata-a").metadata_json, "{\\"note\\":\\"preserve metadata\\"}");
+  assert.equal(db.prepare("SELECT raw_json FROM bizzibuddi_legacy_archive WHERE id = ?").get("archive-a").raw_json, "legacy archive original");
+  assert.equal(db.prepare("SELECT metadata_json FROM bizzibuddi_legacy_metadata WHERE id = ?").get("metadata-a").metadata_json, "legacy metadata original");
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM bizzibuddi_legacy_archive WHERE user_id = ?").get(accountA).count, 1);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM bizzibuddi_legacy_metadata WHERE user_id = ?").get(accountA).count, 1);
-  assert.equal(db.prepare("SELECT raw_json FROM bizzibuddi_legacy_archive WHERE id = ?").get("archive-b").raw_json, "{\\"legacy\\":\\"other account\\"}");
-  assert.equal(db.prepare("SELECT metadata_json FROM bizzibuddi_legacy_metadata WHERE id = ?").get("metadata-b").metadata_json, "{\\"note\\":\\"other account\\"}");
+  assert.equal(db.prepare("SELECT raw_json FROM bizzibuddi_legacy_archive WHERE id = ?").get("archive-b").raw_json, "other account archive");
+  assert.equal(db.prepare("SELECT metadata_json FROM bizzibuddi_legacy_metadata WHERE id = ?").get("metadata-b").metadata_json, "other account metadata");
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM bizzibuddi_jobs WHERE user_id = ?").get(accountA).count, 1);
   assert.equal(db.prepare("SELECT payload FROM bizzibuddi_jobs WHERE id = ?").get("job-b-row").payload, "must-survive");
   assert.deepEqual(readFileSync(photoPath), photoBytes);
