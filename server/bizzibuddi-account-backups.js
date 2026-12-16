@@ -75,10 +75,6 @@ function validatePackage(db, userId, data) {
   if (data.accountId !== uid) throw new Error("This backup belongs to a different account.");
   const workspace = db.prepare("SELECT id FROM workspaces WHERE owner_user_id = ?").get(uid);
   if (!workspace || workspace.id !== data.workspaceId) throw new Error("This backup does not match the current business workspace.");
-  const workspaceColumns = new Set(db.prepare("PRAGMA table_info(workspaces)").all().map((column) => column.name));
-  for (const field of WORKSPACE_FIELDS) {
-    if (workspaceColumns.has(field) && !Object.prototype.hasOwnProperty.call(data.workspaceConfig, field)) throw new Error("Backup is missing workspace setting: " + field + ".");
-  }
   for (const table of TABLES) {
     const rows = data.tables[table];
     if (!Array.isArray(rows)) throw new Error("Backup is missing required data: " + table + ".");
@@ -213,14 +209,13 @@ export function restoreAccountBackup(db, userId, backupDirectory, dataDirectory,
   const logoStage = join(logoParent, "." + uid + "-" + operation + ".restore");
   const logoPrevious = join(logoParent, "." + uid + "-" + operation + ".previous");
 
-  writeStagedPhotos(photoStage, photoFiles);
-  if (logoBytes) writeFileSync(logoStage, logoBytes, { flag: "wx", mode: 0o600 });
-
   let photoSwap = null;
   let logoSwap = null;
   let transactionStarted = false;
   let committed = false;
   try {
+    writeStagedPhotos(photoStage, photoFiles);
+    if (logoBytes) writeFileSync(logoStage, logoBytes, { flag: "wx", mode: 0o600 });
     db.exec("PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;");
     transactionStarted = true;
     for (const table of [...TABLES].reverse()) db.prepare('DELETE FROM "' + table + '" WHERE user_id = ?').run(uid);
