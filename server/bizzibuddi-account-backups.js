@@ -1,13 +1,19 @@
+
 import { gzipSync, gunzipSync } from "node:zlib";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, join, relative, sep } from "node:path";
+import { basename, join } from "node:path";
 
+const OPTIONAL_TABLES = new Set(["bizzibuddi_legacy_archive", "bizzibuddi_legacy_metadata"]);
 const TABLES = ["bizzibuddi_people","bizzibuddi_jobs","bizzibuddi_calendar","bizzibuddi_invoices","bizzibuddi_payments","bizzibuddi_automation_events","bizzibuddi_production","bizzibuddi_measurements","bizzibuddi_production_task_templates","bizzibuddi_production_time_entries","bizzibuddi_expenses","bizzibuddi_custom_field_definitions","bizzibuddi_custom_field_values","bizzibuddi_job_payments","bizzibuddi_quotes","bizzibuddi_invoice_line_items","bizzibuddi_document_profile_history","bizzibuddi_legacy_archive","bizzibuddi_legacy_metadata","bizzibuddi_job_photos"];
 const WORKSPACE_FIELDS = ["name","business_type","terminology_json","business_phone","business_email","business_address","business_website","default_hourly_rate_cents","default_charge_out_hourly_rate_cents","tax_registered","tax_label","tax_rate_basis_points","tax_registration_number","payment_bank_account_name","payment_bank_bsb","payment_bank_account_number","payment_payid","payment_instructions","payment_methods_json","accent_color","appearance_mode","status_colours_json"];
 const FORMAT = "bizzibuddi-account-backup";
 const MAX_BACKUP_BYTES = 512 * 1024 * 1024;
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+
+function tableExists(db, table) {
+  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table));
+}
 
 function safeUserId(value) {
   const id = String(value || "");
@@ -75,21 +81,30 @@ function validatePackage(db, userId, data) {
   if (data.accountId !== uid) throw new Error("This backup belongs to a different account.");
   const workspace = db.prepare("SELECT id FROM workspaces WHERE owner_user_id = ?").get(uid);
   if (!workspace || workspace.id !== data.workspaceId) throw new Error("This backup does not match the current business workspace.");
+  const restoreTables = [];
   for (const table of TABLES) {
+    const included = Object.prototype.hasOwnProperty.call(data.tables, table);
+    if (!included && OPTIONAL_TABLES.has(table)) continue;
     const rows = data.tables[table];
     if (!Array.isArray(rows)) throw new Error("Backup is missing required data: " + table + ".");
+    if (!tableExists(db, table)) {
+      if (OPTIONAL_TABLES.has(table) && rows.length === 0) continue;
+      if (OPTIONAL_TABLES.has(table)) throw new Error("The destination database is missing legacy table " + table + " required by this backup.");
+      throw new Error("The database is missing the required table: " + table + ".");
+    }
     const columns = new Set(db.prepare('PRAGMA table_info("' + table + '")').all().map((column) => column.name));
     if (!columns.size) throw new Error("The database is missing the required table: " + table + ".");
     for (const row of rows) {
       if (!row || row.user_id !== uid) throw new Error("Backup contains records belonging to another account.");
       if (Object.keys(row).some((column) => !columns.has(column))) throw new Error("Backup schema mismatch in " + table + ".");
     }
+    restoreTables.push(table);
   }
   const photoFiles = decodeFiles(data.files.jobPhotos, data.tables.bizzibuddi_job_photos);
   const logo = data.files.logo;
   const logoBytes = logo === null ? null : Buffer.from(String(logo), "base64");
   if (logo !== null && (!logo || logoBytes.toString("base64") !== logo || logoBytes.length > 3 * 1024 * 1024)) throw new Error("Backup logo data is invalid.");
-  return { uid, workspace, photoFiles, logoBytes };
+  return { uid, workspace, photoFiles, logoBytes, restoreTables };
 }
 function writeStagedPhotos(directory, files) {
   mkdirSync(directory, { recursive: false, mode: 0o700 });
@@ -128,7 +143,13 @@ export function createAccountBackup(db, userId, dataDirectory, backupDirectory, 
   mkdirSync(backupDirectory, { recursive: true, mode: 0o700 });
   const workspace = db.prepare("SELECT * FROM workspaces WHERE owner_user_id = ?").get(uid);
   if (!workspace) throw new Error("Business workspace could not be found.");
-  const tables = Object.fromEntries(TABLES.map((table) => [table, db.prepare('SELECT * FROM "' + table + '" WHERE user_id = ?').all(uid)]));
+  const tables = Object.fromEntries(TABLES.map((table) => {
+    if (!tableExists(db, table)) {
+      if (OPTIONAL_TABLES.has(table)) return [table, []];
+      throw new Error("The database is missing the required table: " + table + ".");
+    }
+    return [table, db.prepare('SELECT * FROM "' + table + '" WHERE user_id = ?').all(uid)];
+  }));
   const photoRows = tables.bizzibuddi_job_photos;
   const logoPath = join(dataDirectory, "business-logos", uid + ".img");
   const photosPath = join(dataDirectory, "job-photos", uid);
@@ -193,7 +214,7 @@ export function validateAccountBackup(db, userId, backupDirectory, backupId) {
 }
 export function restoreAccountBackup(db, userId, backupDirectory, dataDirectory, backupId) {
   const data = loadPackage(backupDirectory, backupId);
-  const { uid, workspace, photoFiles, logoBytes } = validatePackage(db, userId, data);
+  const { uid, workspace, photoFiles, logoBytes, restoreTables } = validatePackage(db, userId, data);
   const photoParent = join(dataDirectory, "job-photos");
   const logoParent = join(dataDirectory, "business-logos");
   mkdirSync(photoParent, { recursive: true, mode: 0o700 });
@@ -218,8 +239,8 @@ export function restoreAccountBackup(db, userId, backupDirectory, dataDirectory,
     if (logoBytes) writeFileSync(logoStage, logoBytes, { flag: "wx", mode: 0o600 });
     db.exec("PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;");
     transactionStarted = true;
-    for (const table of [...TABLES].reverse()) db.prepare('DELETE FROM "' + table + '" WHERE user_id = ?').run(uid);
-    for (const table of TABLES) {
+    for (const table of [...restoreTables].reverse()) db.prepare('DELETE FROM "' + table + '" WHERE user_id = ?').run(uid);
+    for (const table of restoreTables) {
       const rows = data.tables[table];
       if (!rows.length) continue;
       const columns = Object.keys(rows[0]);
@@ -261,5 +282,5 @@ export function restoreAccountBackup(db, userId, backupDirectory, dataDirectory,
       removeIfPresent(logoPrevious);
     }
   }
-  return { restored: true, tables: TABLES.length, photos: photoFiles.size, photosRestored: true, logoRestored: Boolean(logoBytes) };
+  return { restored: true, tables: restoreTables.length, photos: photoFiles.size, photosRestored: true, logoRestored: Boolean(logoBytes) };
 }

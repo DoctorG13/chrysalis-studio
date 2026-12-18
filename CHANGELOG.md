@@ -1,3 +1,14 @@
+# Unreleased — Account Backup Restore Reliability
+
+### Fixed
+- Made account backups compatible with databases where the optional legacy archive and migration metadata tables do not exist.
+- Preserved existing legacy records when restoring older backups that omit optional legacy table data.
+- Excluded local data directories from Vite's file watcher to prevent Windows file handles from blocking account photo-folder replacement during restore.
+
+### Testing
+- Account backup runtime tests passed, including optional legacy table coverage and cross-account protection.
+- Production build passed.
+- Manually verified account restore, automatic pre-restore safety backup and restoration of job photos.
 # Unreleased — Restore account backup API integration
 
 ### Fixed

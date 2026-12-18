@@ -1,5 +1,7 @@
+
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
+import { gzipSync, gunzipSync } from "node:zlib";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,6 +52,14 @@ function insertRow(table, id, userId, payload) {
   db.prepare('INSERT INTO "' + table + '" (id,user_id,payload) VALUES (?,?,?)').run(id, userId, payload);
 }
 
+function createLegacyArchiveTable() {
+  db.exec("CREATE TABLE bizzibuddi_legacy_archive (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,source_table TEXT NOT NULL,source_id TEXT NOT NULL,raw_json TEXT NOT NULL,raw_sha256 TEXT NOT NULL,excluded_from_live INTEGER NOT NULL,exclusion_reason TEXT NOT NULL,archived_at TEXT NOT NULL)");
+}
+
+function createLegacyMetadataTable() {
+  db.exec("CREATE TABLE bizzibuddi_legacy_metadata (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL,source_table TEXT NOT NULL,source_id TEXT NOT NULL,metadata_json TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)");
+}
+
 try {
   db.exec("CREATE TABLE workspaces (id TEXT PRIMARY KEY, owner_user_id TEXT UNIQUE, name TEXT, business_type TEXT, terminology_json TEXT, business_phone TEXT, business_email TEXT, business_address TEXT, business_website TEXT, default_hourly_rate_cents INTEGER, default_charge_out_hourly_rate_cents INTEGER, tax_registered INTEGER, tax_label TEXT, tax_rate_basis_points INTEGER, tax_registration_number TEXT, payment_bank_account_name TEXT, payment_bank_bsb TEXT, payment_bank_account_number TEXT, payment_payid TEXT, payment_instructions TEXT, payment_methods_json TEXT, accent_color TEXT, appearance_mode TEXT, status_colours_json TEXT, updated_at TEXT)");
   db.prepare("INSERT INTO workspaces (id,owner_user_id,name,status_colours_json,updated_at) VALUES (?,?,?,?,?)")
@@ -61,9 +71,9 @@ try {
     if (table === "bizzibuddi_job_photos") {
       db.exec("CREATE TABLE bizzibuddi_job_photos (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,job_id TEXT NOT NULL,category TEXT NOT NULL,caption TEXT NOT NULL,storage_name TEXT NOT NULL,content_type TEXT NOT NULL,file_size INTEGER NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)");
     } else if (table === "bizzibuddi_legacy_archive") {
-      db.exec("CREATE TABLE bizzibuddi_legacy_archive (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,source_table TEXT NOT NULL,source_id TEXT NOT NULL,raw_json TEXT NOT NULL,raw_sha256 TEXT NOT NULL,excluded_from_live INTEGER NOT NULL,exclusion_reason TEXT NOT NULL,archived_at TEXT NOT NULL)");
+      createLegacyArchiveTable();
     } else if (table === "bizzibuddi_legacy_metadata") {
-      db.exec("CREATE TABLE bizzibuddi_legacy_metadata (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,entity_type TEXT NOT NULL,entity_id TEXT NOT NULL,source_table TEXT NOT NULL,source_id TEXT NOT NULL,metadata_json TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)");
+      createLegacyMetadataTable();
     } else {
       db.exec('CREATE TABLE "' + table + '" (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,payload TEXT NOT NULL DEFAULT \'\')');
     }
@@ -77,6 +87,7 @@ try {
   insertRow("bizzibuddi_legacy_metadata", "metadata-a", accountA, "legacy metadata original");
   insertRow("bizzibuddi_legacy_metadata", "metadata-b", accountB, "other account metadata");
   insertRow("bizzibuddi_job_photos", photoId, accountA, "");
+
   const photoPath = join(dataDirectory, "job-photos", accountA, "job-a", photoName);
   const logoPath = join(dataDirectory, "business-logos", accountA + ".img");
   mkdirSync(join(dataDirectory, "job-photos", accountA, "job-a"), { recursive: true });
@@ -84,6 +95,7 @@ try {
   writeFileSync(photoPath, photoBytes);
   writeFileSync(logoPath, logoBytes);
 
+  // Standard backup, validation, account isolation and restore coverage.
   const backup = createAccountBackup(db, accountA, dataDirectory, backupDirectory, "Acceptance test", "manual");
   assert.equal(listAccountBackups(backupDirectory, accountA).length, 1);
   assert.equal(listAccountBackups(backupDirectory, accountB).length, 0);
@@ -132,6 +144,52 @@ try {
   assert.equal(db.prepare("SELECT payload FROM bizzibuddi_jobs WHERE id = ?").get("job-b-row").payload, "must-survive");
   assert.deepEqual(readFileSync(photoPath), photoBytes);
   assert.deepEqual(readFileSync(logoPath), logoBytes);
+
+  // A backup containing legacy rows must not restore if its required legacy table is absent.
+  db.exec("DROP TABLE bizzibuddi_legacy_archive");
+  assert.throws(
+    () => validateAccountBackup(db, accountA, backupDirectory, backup.id),
+    /missing legacy table bizzibuddi_legacy_archive/,
+  );
+  createLegacyArchiveTable();
+
+  // Older backup compatibility: missing optional keys must preserve destination legacy records.
+  insertRow("bizzibuddi_legacy_archive", "archive-preserve", accountA, "preserve this archive");
+  insertRow("bizzibuddi_legacy_metadata", "metadata-preserve", accountA, "preserve this metadata");
+
+  const backupPath = join(backupDirectory, backup.id);
+  const oldPackage = JSON.parse(gunzipSync(readFileSync(backupPath)).toString("utf8"));
+  delete oldPackage.tables.bizzibuddi_legacy_archive;
+  delete oldPackage.tables.bizzibuddi_legacy_metadata;
+  writeFileSync(backupPath, gzipSync(Buffer.from(JSON.stringify(oldPackage))));
+
+  assert.equal(validateAccountBackup(db, accountA, backupDirectory, backup.id).id, backup.id);
+  restoreAccountBackup(db, accountA, backupDirectory, dataDirectory, backup.id);
+  assert.equal(db.prepare("SELECT raw_json FROM bizzibuddi_legacy_archive WHERE id = ?").get("archive-preserve").raw_json, "preserve this archive");
+  assert.equal(db.prepare("SELECT metadata_json FROM bizzibuddi_legacy_metadata WHERE id = ?").get("metadata-preserve").metadata_json, "preserve this metadata");
+
+  // Neither optional legacy table exists: backup, validation and restore must still work.
+  db.exec("DROP TABLE bizzibuddi_legacy_archive");
+  db.exec("DROP TABLE bizzibuddi_legacy_metadata");
+
+  const noLegacyBackup = createAccountBackup(db, accountA, dataDirectory, backupDirectory, "No legacy tables");
+  assert.equal(validateAccountBackup(db, accountA, backupDirectory, noLegacyBackup.id).id, noLegacyBackup.id);
+  const noLegacyRestore = restoreAccountBackup(db, accountA, backupDirectory, dataDirectory, noLegacyBackup.id);
+  assert.equal(noLegacyRestore.restored, true);
+
+  // Only one optional legacy table exists: it must be backed up and restored normally.
+  createLegacyArchiveTable();
+  insertRow("bizzibuddi_legacy_archive", "archive-only", accountA, "archive table only");
+
+  const oneLegacyBackup = createAccountBackup(db, accountA, dataDirectory, backupDirectory, "One legacy table");
+  assert.equal(validateAccountBackup(db, accountA, backupDirectory, oneLegacyBackup.id).id, oneLegacyBackup.id);
+  const oneLegacyRestore = restoreAccountBackup(db, accountA, backupDirectory, dataDirectory, oneLegacyBackup.id);
+  assert.equal(oneLegacyRestore.restored, true);
+  assert.equal(db.prepare("SELECT raw_json FROM bizzibuddi_legacy_archive WHERE id = ?").get("archive-only").raw_json, "archive table only");
+  assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'bizzibuddi_legacy_metadata'").get(), undefined);
+
+  // Account B data must remain isolated throughout all scenarios.
+  assert.equal(db.prepare("SELECT payload FROM bizzibuddi_jobs WHERE id = ?").get("job-b-row").payload, "must-survive");
 
   console.log("BizziBuddi account backup runtime tests passed.");
 } finally {
