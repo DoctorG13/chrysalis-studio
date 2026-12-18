@@ -213,3 +213,23 @@ assertContains(read("src/components/common/BizziBuddiAccountBuddi.jsx"), "getFin
 assertContains(read("src/components/common/BizziBuddiAccountBuddi.jsx"), "currently outstanding", "account Buddi outstanding balance answer");
 assertContains(read("src/components/common/BizziBuddiAccountBuddi.jsx"), "overdue invoice", "account Buddi overdue invoice answer");
 assertContains(read("src/components/common/BizziBuddiAccountBuddi.jsx"), "Open finance", "account Buddi finance navigation action");
+
+const accountBackups = read("server/bizzibuddi-account-backups.js");
+const production = read("server/production.js");
+assertContains(auth, 'from "./bizzibuddi-account-backups.js"', "account backup service import");
+assertContains(auth, 'url.pathname === "/api/bizzibuddi/auth/account-backups"', "account backup list/create API route");
+assertContains(auth, 'account-backups\\/([^/]+)\\/restore', "account backup restore API route");
+assertContains(auth, "renameAccountBackup(BACKUP_DIR", "account backup rename API route");
+assertContains(auth, "deleteAccountBackup(BACKUP_DIR", "account backup delete API route");
+assertContains(accountBackups, "data.accountId !== safeUserId(userId)", "backup ownership check");
+assertContains(accountBackups, "row.user_id !== uid", "cross-account restore protection");
+assertContains(accountBackups, "workspace.id !== data.workspaceId", "workspace identity restore protection");
+assertContains(page, "/api/bizzibuddi/auth/account-backups", "settings backup UI API contract");
+assertContains(production, "handleBizziBuddiAuthRequest(request, response)", "production gateway dispatches authenticated BizziBuddi routes");
+assertContains(auth, "validateAccountBackup(db, user.id, BACKUP_DIR, backupId)", "validate restore package before creating safety backup");
+assertContains(auth, "photosRestored: restored.photosRestored", "restore response matches Settings UI");
+assertContains(accountBackups, '"status_colours_json"', "workspace status colour preferences are backed up");
+assertContains(accountBackups, "rollbackSwap(photoSwap)", "photo files roll back when restore fails");
+assertContains(accountBackups, "rollbackSwap(logoSwap)", "business logo rolls back when restore fails");
+assertContains(accountBackups, "BEGIN IMMEDIATE", "account restore uses a database transaction");
+

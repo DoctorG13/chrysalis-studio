@@ -1,3 +1,36 @@
+# Unreleased — Account Backup Restore Reliability
+
+### Fixed
+- Made account backups compatible with databases where the optional legacy archive and migration metadata tables do not exist.
+- Preserved existing legacy records when restoring older backups that omit optional legacy table data.
+- Excluded local data directories from Vite's file watcher to prevent Windows file handles from blocking account photo-folder replacement during restore.
+
+### Testing
+- Account backup runtime tests passed, including optional legacy table coverage and cross-account protection.
+- Production build passed.
+- Manually verified account restore, automatic pre-restore safety backup and restoration of job photos.
+# Unreleased — Restore account backup API integration
+
+### Fixed
+- Restored the authenticated account-scoped backup API handlers required by the Settings backup screen.
+- Added the account backup storage module used for create, list, rename, delete and restore operations.
+- Kept backup records scoped to the signed-in account and preserved workspace identity, credentials, sessions and subscription state during restore.
+- Kept the production gateway's direct BizziBuddi-auth route handling; no legacy whole-database restore route is substituted.
+
+### Fixed
+- Stage restored job photos and business logos before changing live files, then swap them as part of the database restore transaction with rollback on failure.
+- Validate backup ownership, workspace identity, table schemas, photo records and file payloads before creating the pre-restore safety backup.
+- Include workspace status-colour preferences in account backups.
+- Keep backup photo files matched to their account-owned database records.
+
+### Added
+- Include account-owned legacy archive records and migration metadata in backup, validation and restore; runtime coverage verifies both tables round-trip without affecting another account.
+- Added `npm run test:account-backups` for isolated SQLite account backup, restore, photo, logo, cross-account protection and simulated commit-failure rollback coverage.
+
+### Validation
+- Source-level workflow assertions updated.
+- Runtime test, production build and browser acceptance tests must pass before merge or deployment.
+
 # Unreleased — Workspace navigation correction
 
 ### Fixed

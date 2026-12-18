@@ -24,6 +24,7 @@ assert(packageJson.version === "1.0.0", "package version must be 1.0.0");
 assert(packageJson.scripts?.build === "vite build", "production build script is missing");
 assert(packageJson.scripts?.start === "node server/production-entry.js", "production start script is missing");
 assert(packageJson.scripts?.["test:workflow"] === "node scripts/test-bizzibuddi-workflow.js", "workflow check script is missing");
+assert(packageJson.scripts?.["test:account-backups"] === "node scripts/test-account-backups.js", "account backup integration test script is missing");
 assert(packageJson.scripts?.["release:check"] === "node scripts/check-production-release.js", "release check script is missing");
 
 assert(roadmap.includes("# Release 1.0"), "Release 1.0 roadmap section is missing");
