@@ -557,7 +557,12 @@ async function testFailedCloudUploadKeepsLocalBackup() {
   `).get();
 
   assert.equal(execution.status, "failed");
-  assert.equal(execution.backup_id, null);
+  assert.equal(execution.backup_id, "cloud-backup-failure");
+  assert.equal(execution.backup_checksum, "local-checksum");
+  assert.equal(
+    execution.local_backup_path,
+    "test-backups/cloud-backup-failure.bbbackup.gz"
+  );
   assert.equal(execution.remote_object_name, null);
   assert.match(
     execution.error_message,

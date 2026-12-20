@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Worker } from "node:worker_threads";
+import { join } from "node:path";
 
 import { createAccountBackup } from "./bizzibuddi-account-backups.js";
 import { getNextBackupOccurrence } from "../shared/bizzibuddiBackupSchedule.js";
@@ -370,7 +371,16 @@ function completeExecution(
   });
 }
 
-function failExecution(db, schedule, executionId, error, now, ownerToken) {
+function failExecution(
+  db,
+  schedule,
+  executionId,
+  error,
+  now,
+  ownerToken,
+  backup = null,
+  backupDirectory = null
+) {
   return withTransaction(db, () => {
     const nowIso = isoNow(now);
     assertLeaseOwnership(db, ownerToken, now);
@@ -383,15 +393,32 @@ function failExecution(db, schedule, executionId, error, now, ownerToken) {
       WHERE id = ?
     `).get(executionId);
 
+    const localBackupPath = backup?.path || (
+      backup?.id && backupDirectory
+        ? join(backupDirectory, backup.id)
+        : null
+    );
+
     db.prepare(`
       UPDATE bizzibuddi_backup_executions
       SET
         status = 'failed',
         completed_at = ?,
+        backup_id = ?,
+        backup_checksum = ?,
+        local_backup_path = ?,
         error_message = ?,
         updated_at = ?
       WHERE id = ?
-    `).run(nowIso, message, nowIso, executionId);
+    `).run(
+      nowIso,
+      backup?.id || null,
+      backup?.checksum || null,
+      localBackupPath,
+      message,
+      nowIso,
+      executionId
+    );
 
     if (execution?.attempt_count >= MAX_ATTEMPTS) {
       db.prepare(`
@@ -469,6 +496,7 @@ export async function processDueBackupSchedules(db, options = {}) {
     const dueSchedules = getDueSchedules(db, now);
 
     for (const schedule of dueSchedules) {
+      let backup = null;
       let occurrence;
       let claim;
 
@@ -487,7 +515,7 @@ export async function processDueBackupSchedules(db, options = {}) {
           throw new Error("Backup scheduler lease heartbeat failed.");
         }
 
-        const backup = await createBackup(schedule.user_id);
+        backup = await createBackup(schedule.user_id);
 
         if (!backup?.id) {
           throw new Error("The backup operation returned no backup ID.");
@@ -537,7 +565,9 @@ export async function processDueBackupSchedules(db, options = {}) {
               claim.executionId,
               error,
               executionTime(),
-              ownerToken
+              ownerToken,
+              backup,
+              backupDirectory
             );
           } catch (recordError) {
             console.error(
