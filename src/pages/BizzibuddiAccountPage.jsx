@@ -4,6 +4,7 @@ import BizziBuddiAccountBuddi from "../components/common/BizziBuddiAccountBuddi"
 import { bizzibuddiPlans, getBizzibuddiPlan, hasBizzibuddiFeature } from "../data/bizzibuddiPlans";
 import { buildBizziBuddiIntelligence } from "../utils/bizzibuddiIntelligence";
 import BizziBuddiDemoWorkspace from "../components/bizzibuddi/BizziBuddiDemoWorkspace";
+import BackupManagementPanel from "../components/bizzibuddi/BackupManagementPanel";
 import {
   DEFAULT_APPOINTMENT_COLOURS,
   loadStatusColourSettings,
@@ -5458,6 +5459,7 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
         <p style={copyStyle}>Manage your profile, business setup, customisation, and data safety.</p>
       </div>
       <BusinessSetupPanel account={account} onAccountUpdate={onAccountUpdate} onLogoChange={onLogoChange} onBusinessDetailsChanged={onBusinessDetailsChanged} logoVersion={logoVersion} statusColourSettings={statusColourSettings} setStatusColourSettings={setStatusColourSettings} statusColoursLoading={statusColoursLoading} statusColoursSaving={statusColoursSaving} statusColoursMessage={statusColoursMessage} statusColoursError={statusColoursError} saveStatusColourSettings={saveStatusColourSettings} />
+      <BackupManagementPanel />
       <article id="settings-backups" style={{ ...reportCard, marginTop: 22 }}>
         <div style={reportCardHeading}>
           <div>
@@ -15424,6 +15426,7 @@ const workspaceSubnav = {
     ["account-calendar-colours", "Calendar colours", "account", "account-profile-calendar-colours"],
     ["account-custom-fields", "Custom fields", "account", "account-profile-custom-fields"],
     ["account-appearance", "Brand & appearance", "account", "account-profile-appearance"],
+    ["account-backup-schedules", "Automated backups", "account", "settings-backup-schedules"],
     ["account-backups", "Backups & restore", "account", "settings-backups"],
     ["account-start-fresh", "Start fresh", "account", "settings-data"],
     ["membership", "Membership", "membership", "account-membership"],
