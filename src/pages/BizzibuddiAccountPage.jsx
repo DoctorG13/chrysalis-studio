@@ -4,6 +4,7 @@ import BizziBuddiAccountBuddi from "../components/common/BizziBuddiAccountBuddi"
 import { bizzibuddiPlans, getBizzibuddiPlan, hasBizzibuddiFeature } from "../data/bizzibuddiPlans";
 import { buildBizziBuddiIntelligence } from "../utils/bizzibuddiIntelligence";
 import BizziBuddiDemoWorkspace from "../components/bizzibuddi/BizziBuddiDemoWorkspace";
+import BackupManagementPanel from "../components/bizzibuddi/BackupManagementPanel";
 import {
   DEFAULT_APPOINTMENT_COLOURS,
   loadStatusColourSettings,
@@ -1307,7 +1308,7 @@ export default function BizzibuddiAccountPage() {
                         ["PROFILE", ["account", "account-personal", "account-business"]],
                         ["BUSINESS SETUP", ["account-payment", "account-labour", "account-configuration", "account-calendar-colours"]],
                         ["CUSTOMISE", ["account-custom-fields", "account-appearance"]],
-                        ["DATA & SAFETY", ["account-backups", "account-start-fresh"]],
+                        ["DATA & SAFETY", ["account-backup-schedules", "account-backups", "account-start-fresh"]],
                         ["ACCOUNT", ["membership", "plans", "logout"]],
                       ];
                       return <div style={{ display: "grid", gridColumn: "1 / -1", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", alignItems: "start", gap: 8, width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box", paddingBottom: 3 }}>
@@ -4933,7 +4934,7 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
     ["PROFILE", [["account-business-setup", "Business profile"], ["account-profile-personal", "Personal details"], ["account-profile-business", "Business details"]]],
     ["BUSINESS SETUP", [["account-profile-payment", "Payment details"], ["account-profile-labour", "Production labour"], ["account-profile-configuration", "Business configuration"], ["account-profile-calendar-colours", "Calendar colours"]]],
     ["CUSTOMISE", [["account-profile-custom-fields", "Custom fields"], ["account-profile-appearance", "Brand & appearance"]]],
-    ["DATA & SAFETY", [["settings-backups", "Backups & restore"], ["settings-data", "Start fresh"]]],
+    ["DATA & SAFETY", [["settings-backup-schedules", "Automated backups"], ["settings-backups", "Backups & restore"], ["settings-data", "Start fresh"]]],
     ["ACCOUNT", [["account-membership", "Membership"], ["plans-membership", "Plans & upgrades"], ["__logout__", "Log out"]]],
   ];
 
@@ -5458,6 +5459,7 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
         <p style={copyStyle}>Manage your profile, business setup, customisation, and data safety.</p>
       </div>
       <BusinessSetupPanel account={account} onAccountUpdate={onAccountUpdate} onLogoChange={onLogoChange} onBusinessDetailsChanged={onBusinessDetailsChanged} logoVersion={logoVersion} statusColourSettings={statusColourSettings} setStatusColourSettings={setStatusColourSettings} statusColoursLoading={statusColoursLoading} statusColoursSaving={statusColoursSaving} statusColoursMessage={statusColoursMessage} statusColoursError={statusColoursError} saveStatusColourSettings={saveStatusColourSettings} />
+      <BackupManagementPanel />
       <article id="settings-backups" style={{ ...reportCard, marginTop: 22 }}>
         <div style={reportCardHeading}>
           <div>
@@ -15424,6 +15426,7 @@ const workspaceSubnav = {
     ["account-calendar-colours", "Calendar colours", "account", "account-profile-calendar-colours"],
     ["account-custom-fields", "Custom fields", "account", "account-profile-custom-fields"],
     ["account-appearance", "Brand & appearance", "account", "account-profile-appearance"],
+    ["account-backup-schedules", "Automated backups", "account", "settings-backup-schedules"],
     ["account-backups", "Backups & restore", "account", "settings-backups"],
     ["account-start-fresh", "Start fresh", "account", "settings-data"],
     ["membership", "Membership", "membership", "account-membership"],
