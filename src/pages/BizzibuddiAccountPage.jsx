@@ -4934,7 +4934,7 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
     ["PROFILE", [["account-business-setup", "Business profile"], ["account-profile-personal", "Personal details"], ["account-profile-business", "Business details"]]],
     ["BUSINESS SETUP", [["account-profile-payment", "Payment details"], ["account-profile-labour", "Production labour"], ["account-profile-configuration", "Business configuration"], ["account-profile-calendar-colours", "Calendar colours"]]],
     ["CUSTOMISE", [["account-profile-custom-fields", "Custom fields"], ["account-profile-appearance", "Brand & appearance"]]],
-    ["DATA & SAFETY", [["settings-backups", "Backups & restore"], ["settings-data", "Start fresh"]]],
+    ["DATA & SAFETY", [["settings-backup-schedules", "Automated backups"], ["settings-backups", "Backups & restore"], ["settings-data", "Start fresh"]]],
     ["ACCOUNT", [["account-membership", "Membership"], ["plans-membership", "Plans & upgrades"], ["__logout__", "Log out"]]],
   ];
 
