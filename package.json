@@ -26,9 +26,19 @@
     "test:invoice-payment-allocation": "node scripts/test-invoice-payment-allocation.js",
     "test:invoice-quote-money": "node scripts/test-invoice-quote-money.js",
     "test:money": "node --test scripts/test-money.js",
-    "test:account-backups": "node scripts/test-account-backups.js"
+    "test:account-backups": "node scripts/test-account-backups.js",
+    "test:bizzibuddi-backup-schedule": "node scripts/test-bizzibuddi-backup-schedule.js",
+    "test:bizzibuddi-backup-schedules": "node scripts/test-bizzibuddi-backup-schedules.js",
+    "test:bizzibuddi-backup-schedule-api": "node scripts/test-bizzibuddi-backup-schedule-api.js",
+    "test:bizzibuddi-backup-scheduler": "node scripts/test-bizzibuddi-backup-scheduler.js",
+    "test:bizzibuddi-cloud-backups": "node scripts/test-bizzibuddi-cloud-backups.js",
+    "test:bizzibuddi-cloud-restore-api": "node scripts/test-bizzibuddi-cloud-restore-api.js",
+    "test:bizzibuddi-backup-retention-migration": "node scripts/test-bizzibuddi-backup-retention-migration.js",
+    "test:bizzibuddi-backup-retention-snapshot-migration": "node scripts/test-bizzibuddi-backup-retention-snapshot-migration.js",
+    "test:bizzibuddi-backup-retention": "node scripts/test-bizzibuddi-backup-retention.js"
   },
   "dependencies": {
+    "@google-cloud/storage": "^9.1.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "react-router-dom": "^7.18.0"

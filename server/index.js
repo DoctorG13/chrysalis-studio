@@ -989,6 +989,151 @@ const MIGRATIONS = [
       ALTER TABLE workspaces ADD COLUMN status_colours_json TEXT NOT NULL DEFAULT '{}';
     `,
   },
+  {
+    version: 41,
+    name: "bizzibuddi-automated-backup-scheduling",
+    sql: `
+      CREATE TABLE IF NOT EXISTS bizzibuddi_backup_schedules (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        schedule_type TEXT NOT NULL
+          CHECK (schedule_type IN ('once', 'daily', 'weekly', 'monthly')),
+        scheduled_at TEXT,
+        weekday INTEGER
+          CHECK (weekday IS NULL OR weekday BETWEEN 0 AND 6),
+        day_of_month INTEGER
+          CHECK (day_of_month IS NULL OR day_of_month BETWEEN 1 AND 31),
+        time_of_day TEXT NOT NULL,
+        timezone TEXT NOT NULL DEFAULT 'Australia/Brisbane',
+        retention_days INTEGER NOT NULL DEFAULT 30
+          CHECK (retention_days BETWEEN 1 AND 3650),
+        minimum_restore_points INTEGER NOT NULL DEFAULT 5
+          CHECK (minimum_restore_points BETWEEN 1 AND 100),
+        enabled INTEGER NOT NULL DEFAULT 1
+          CHECK (enabled IN (0, 1)),
+        status TEXT NOT NULL DEFAULT 'active'
+          CHECK (status IN ('active', 'completed', 'paused')),
+        next_run_at TEXT,
+        last_run_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (id, user_id),
+        CHECK (
+          (schedule_type = 'once'
+            AND scheduled_at IS NOT NULL
+            AND weekday IS NULL
+            AND day_of_month IS NULL)
+          OR
+          (schedule_type = 'daily'
+            AND scheduled_at IS NULL
+            AND weekday IS NULL
+            AND day_of_month IS NULL)
+          OR
+          (schedule_type = 'weekly'
+            AND scheduled_at IS NULL
+            AND weekday IS NOT NULL
+            AND day_of_month IS NULL)
+          OR
+          (schedule_type = 'monthly'
+            AND scheduled_at IS NULL
+            AND weekday IS NULL
+            AND day_of_month IS NOT NULL)
+        ),
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_bizzibuddi_backup_schedules_due
+        ON bizzibuddi_backup_schedules(enabled, status, next_run_at);
+
+      CREATE INDEX IF NOT EXISTS idx_bizzibuddi_backup_schedules_user
+        ON bizzibuddi_backup_schedules(user_id, created_at);
+
+      CREATE TABLE IF NOT EXISTS bizzibuddi_backup_executions (
+        id TEXT PRIMARY KEY,
+        schedule_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        occurrence_key TEXT NOT NULL,
+        status TEXT NOT NULL
+          CHECK (status IN ('pending', 'running', 'succeeded', 'failed')),
+        attempt_count INTEGER NOT NULL DEFAULT 0,
+        started_at TEXT,
+        completed_at TEXT,
+        backup_id TEXT,
+        backup_checksum TEXT,
+        local_backup_path TEXT,
+        remote_object_name TEXT,
+        error_message TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (schedule_id, occurrence_key),
+        FOREIGN KEY (schedule_id, user_id)
+          REFERENCES bizzibuddi_backup_schedules(id, user_id)
+          ON DELETE RESTRICT,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_bizzibuddi_backup_executions_user
+        ON bizzibuddi_backup_executions(user_id, created_at);
+
+      CREATE INDEX IF NOT EXISTS idx_bizzibuddi_backup_executions_schedule
+        ON bizzibuddi_backup_executions(schedule_id, created_at);
+
+      CREATE TABLE IF NOT EXISTS bizzibuddi_backup_scheduler_lease (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        owner_token TEXT,
+        expires_at TEXT,
+        updated_at TEXT NOT NULL
+            );
+    `,
+  },
+  {
+    version: 42,
+    name: "bizzibuddi-backup-retention-tracking",
+    sql: `
+      ALTER TABLE bizzibuddi_backup_executions
+        ADD COLUMN retention_status TEXT NOT NULL DEFAULT 'active'
+          CHECK (retention_status IN (
+            'active',
+            'cloud_deleted',
+            'deleted',
+            'failed'
+          ));
+
+      ALTER TABLE bizzibuddi_backup_executions
+        ADD COLUMN retention_attempted_at TEXT;
+
+      ALTER TABLE bizzibuddi_backup_executions
+        ADD COLUMN retention_error TEXT;
+
+      ALTER TABLE bizzibuddi_backup_executions
+        ADD COLUMN backup_deleted_at TEXT;
+
+      CREATE INDEX IF NOT EXISTS idx_bizzibuddi_backup_executions_retention
+        ON bizzibuddi_backup_executions(
+          user_id,
+          retention_status,
+          completed_at
+        );
+        `,
+  },
+  {
+    version: 43,
+    name: "bizzibuddi-backup-execution-retention-days",
+    sql: `
+      ALTER TABLE bizzibuddi_backup_executions
+        ADD COLUMN retention_days INTEGER;
+
+      UPDATE bizzibuddi_backup_executions
+      SET retention_days = (
+        SELECT retention_days
+        FROM bizzibuddi_backup_schedules
+        WHERE bizzibuddi_backup_schedules.id =
+          bizzibuddi_backup_executions.schedule_id
+          AND bizzibuddi_backup_schedules.user_id =
+          bizzibuddi_backup_executions.user_id
+      );
+    `,
+  },
 ];
 
 function assertSupportedNode() {
