@@ -1308,7 +1308,7 @@ export default function BizzibuddiAccountPage() {
                         ["PROFILE", ["account", "account-personal", "account-business"]],
                         ["BUSINESS SETUP", ["account-payment", "account-labour", "account-configuration", "account-calendar-colours"]],
                         ["CUSTOMISE", ["account-custom-fields", "account-appearance"]],
-                        ["DATA & SAFETY", ["account-backups", "account-start-fresh"]],
+                        ["DATA & SAFETY", ["account-backup-schedules", "account-backups", "account-start-fresh"]],
                         ["ACCOUNT", ["membership", "plans", "logout"]],
                       ];
                       return <div style={{ display: "grid", gridColumn: "1 / -1", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", alignItems: "start", gap: 8, width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box", paddingBottom: 3 }}>

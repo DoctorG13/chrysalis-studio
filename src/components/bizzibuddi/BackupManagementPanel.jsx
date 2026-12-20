@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 const API = "/api/bizzibuddi/auth/backup-schedules";
@@ -5,7 +6,9 @@ const BORDER = "rgba(255,255,255,.16)";
 const MUTED = "#B8C6D6";
 const TEXT = "#FFFFFF";
 const ACCENT = "var(--workspace-accent, #2563EB)";
-const TIMEZONES = [
+const DEFAULT_TIMEZONE = "Australia/Brisbane";
+
+const FALLBACK_TIMEZONES = [
   "Australia/Brisbane",
   "Australia/Sydney",
   "Australia/Melbourne",
@@ -15,24 +18,53 @@ const TIMEZONES = [
   "Pacific/Chatham",
   "UTC",
 ];
+
+const TIMEZONES = (() => {
+  try {
+    if (typeof Intl.supportedValuesOf === "function") {
+      return [
+        ...new Set([
+          "UTC",
+          ...Intl.supportedValuesOf("timeZone"),
+        ]),
+      ].sort();
+    }
+  } catch {
+    // Fall back to the common timezone list.
+  }
+
+  return FALLBACK_TIMEZONES;
+})();
+
 const WEEKDAYS = [
-  "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
 ];
 
-function localTimezone() {
-  const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return TIMEZONES.includes(detected) ? detected : "Australia/Brisbane";
-}
-
 function describeSchedule(schedule) {
-  if (schedule.scheduleType === "daily") return `Daily at ${schedule.timeOfDay}`;
-  if (schedule.scheduleType === "weekly") return `Every ${WEEKDAYS[schedule.weekday]} at ${schedule.timeOfDay}`;
-  if (schedule.scheduleType === "monthly") return `Day ${schedule.dayOfMonth} of each month at ${schedule.timeOfDay}`;
+  if (schedule.scheduleType === "daily") {
+    return `Daily at ${schedule.timeOfDay}`;
+  }
+
+  if (schedule.scheduleType === "weekly") {
+    return `Every ${WEEKDAYS[schedule.weekday]} at ${schedule.timeOfDay}`;
+  }
+
+  if (schedule.scheduleType === "monthly") {
+    return `Day ${schedule.dayOfMonth} of each month at ${schedule.timeOfDay}`;
+  }
+
   return `Once: ${schedule.scheduledAt?.replace("T", " ")}`;
 }
 
 function formatInTimezone(value, timezone) {
   if (!value) return "Not scheduled";
+
   try {
     return new Intl.DateTimeFormat(undefined, {
       dateStyle: "medium",
@@ -45,15 +77,33 @@ function formatInTimezone(value, timezone) {
 }
 
 const fieldStyle = {
-  width: "100%", minHeight: 42, boxSizing: "border-box", padding: "9px 11px",
-  borderRadius: 8, border: `1px solid ${BORDER}`, background: "#09243A",
-  color: TEXT, font: "inherit",
+  width: "100%",
+  minHeight: 42,
+  boxSizing: "border-box",
+  padding: "9px 11px",
+  borderRadius: 8,
+  border: `1px solid ${BORDER}`,
+  background: "#09243A",
+  color: TEXT,
+  font: "inherit",
 };
+
 const buttonStyle = {
-  minHeight: 36, padding: "0 13px", borderRadius: 8, border: `1px solid ${BORDER}`,
-  background: "transparent", color: TEXT, fontWeight: 700, cursor: "pointer",
+  minHeight: 36,
+  padding: "0 13px",
+  borderRadius: 8,
+  border: `1px solid ${BORDER}`,
+  background: "transparent",
+  color: TEXT,
+  fontWeight: 700,
+  cursor: "pointer",
 };
-const primaryStyle = { ...buttonStyle, background: ACCENT, borderColor: ACCENT };
+
+const primaryStyle = {
+  ...buttonStyle,
+  background: ACCENT,
+  borderColor: ACCENT,
+};
 
 export default function BackupManagementPanel() {
   const [schedules, setSchedules] = useState([]);
@@ -62,11 +112,12 @@ export default function BackupManagementPanel() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [editingId, setEditingId] = useState("");
+
   const [scheduleType, setScheduleType] = useState("daily");
   const [timeOfDay, setTimeOfDay] = useState("02:00");
   const [weekday, setWeekday] = useState("1");
   const [dayOfMonth, setDayOfMonth] = useState("1");
-  const [timezone, setTimezone] = useState(localTimezone);
+  const [timezone, setTimezone] = useState(DEFAULT_TIMEZONE);
   const [retentionDays, setRetentionDays] = useState("30");
   const [minimumRestorePoints, setMinimumRestorePoints] = useState("5");
 
@@ -75,37 +126,50 @@ export default function BackupManagementPanel() {
       credentials: "same-origin",
       cache: "no-store",
       ...options,
-      headers: { ...(options.headers || {}), ...(options.body ? { "Content-Type": "application/json" } : {}) },
+      headers: {
+        ...(options.headers || {}),
+        ...(options.body
+          ? { "Content-Type": "application/json" }
+          : {}),
+      },
     });
+
     const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload?.error || `Request failed (${response.status})`);
+
+    if (!response.ok) {
+      throw new Error(
+        payload?.error || `Request failed (${response.status})`
+      );
+    }
+
     return payload;
   }, []);
 
   const loadSchedules = useCallback(async () => {
     setLoading(true);
     setError("");
+
     try {
       const payload = await request();
-      setSchedules(Array.isArray(payload.schedules) ? payload.schedules : []);
+      setSchedules(
+        Array.isArray(payload.schedules) ? payload.schedules : []
+      );
     } catch (loadError) {
-      setError(loadError.message || "Unable to load backup schedules.");
+      setError(
+        loadError.message || "Unable to load backup schedules."
+      );
     } finally {
       setLoading(false);
     }
   }, [request]);
 
-  useEffect(() => { loadSchedules(); }, [loadSchedules]);
+  useEffect(() => {
+    loadSchedules();
+  }, [loadSchedules]);
 
+  // Return to Create mode without discarding the user's selected settings.
   function resetForm() {
     setEditingId("");
-    setScheduleType("daily");
-    setTimeOfDay("02:00");
-    setWeekday("1");
-    setDayOfMonth("1");
-    setTimezone(localTimezone());
-    setRetentionDays("30");
-    setMinimumRestorePoints("5");
   }
 
   function beginEdit(schedule) {
@@ -114,9 +178,11 @@ export default function BackupManagementPanel() {
     setTimeOfDay(schedule.timeOfDay || "02:00");
     setWeekday(String(schedule.weekday ?? 1));
     setDayOfMonth(String(schedule.dayOfMonth ?? 1));
-    setTimezone(schedule.timezone || "Australia/Brisbane");
+    setTimezone(schedule.timezone || DEFAULT_TIMEZONE);
     setRetentionDays(String(schedule.retentionDays || 30));
-    setMinimumRestorePoints(String(schedule.minimumRestorePoints || 5));
+    setMinimumRestorePoints(
+      String(schedule.minimumRestorePoints || 5)
+    );
     setError("");
     setNotice("");
   }
@@ -126,25 +192,46 @@ export default function BackupManagementPanel() {
     setSaving(true);
     setError("");
     setNotice("");
+
     const payload = {
       scheduleType,
       timeOfDay,
       timezone,
       retentionDays: Number(retentionDays),
       minimumRestorePoints: Number(minimumRestorePoints),
-      ...(scheduleType === "weekly" ? { weekday: Number(weekday) } : {}),
-      ...(scheduleType === "monthly" ? { dayOfMonth: Number(dayOfMonth) } : {}),
+      ...(scheduleType === "weekly"
+        ? { weekday: Number(weekday) }
+        : {}),
+      ...(scheduleType === "monthly"
+        ? { dayOfMonth: Number(dayOfMonth) }
+        : {}),
     };
+
     try {
-      await request(editingId ? `${API}/${encodeURIComponent(editingId)}` : API, {
-        method: editingId ? "PUT" : "POST",
-        body: JSON.stringify(payload),
-      });
-      setNotice(editingId ? "Backup schedule updated." : "Backup schedule created.");
+      const wasEditing = Boolean(editingId);
+
+      await request(
+        wasEditing
+          ? `${API}/${encodeURIComponent(editingId)}`
+          : API,
+        {
+          method: wasEditing ? "PUT" : "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+
+      setNotice(
+        wasEditing
+          ? "Backup schedule updated."
+          : "Backup schedule created."
+      );
+
       resetForm();
       await loadSchedules();
     } catch (saveError) {
-      setError(saveError.message || "Unable to save backup schedule.");
+      setError(
+        saveError.message || "Unable to save backup schedule."
+      );
     } finally {
       setSaving(false);
     }
@@ -154,86 +241,490 @@ export default function BackupManagementPanel() {
     setSaving(true);
     setError("");
     setNotice("");
+
     try {
       const action = schedule.enabled ? "pause" : "resume";
-      await request(`${API}/${encodeURIComponent(schedule.id)}/${action}`, { method: "POST" });
-      setNotice(schedule.enabled ? "Backup schedule paused." : "Backup schedule resumed.");
+
+      await request(
+        `${API}/${encodeURIComponent(schedule.id)}/${action}`,
+        { method: "POST" }
+      );
+
+      setNotice(
+        schedule.enabled
+          ? "Backup schedule paused."
+          : "Backup schedule resumed."
+      );
+
       await loadSchedules();
     } catch (actionError) {
-      setError(actionError.message || "Unable to update backup schedule.");
+      setError(
+        actionError.message || "Unable to update backup schedule."
+      );
     } finally {
       setSaving(false);
     }
   }
 
-  const activeCount = useMemo(() => schedules.filter(item => item.enabled && item.status === "active").length, [schedules]);
+  const activeCount = useMemo(
+    () =>
+      schedules.filter(
+        (item) => item.enabled && item.status === "active"
+      ).length,
+    [schedules]
+  );
+
+  const availableTimezones = useMemo(
+    () => [...new Set([...TIMEZONES, timezone])].sort(),
+    [timezone]
+  );
 
   return (
-    <article id="settings-backup-schedules" style={{ marginTop: 22, padding: "20px 22px", border: `1px solid ${BORDER}`, borderRadius: 14, background: "rgba(255,255,255,.025)" }}>
-      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 14, flexWrap: "wrap" }}>
+    <article
+      id="settings-backup-schedules"
+      style={{
+        marginTop: 22,
+        padding: "20px 22px",
+        border: `1px solid ${BORDER}`,
+        borderRadius: 14,
+        background: "rgba(255,255,255,.025)",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "flex-start",
+          justifyContent: "space-between",
+          gap: 14,
+          flexWrap: "wrap",
+        }}
+      >
         <div>
-          <small style={{ color: MUTED, fontSize: 10, fontWeight: 800, letterSpacing: ".12em" }}>AUTOMATED DATA PROTECTION</small>
-          <h3 style={{ margin: "6px 0", color: TEXT, fontSize: 19 }}>Scheduled cloud backups</h3>
-          <p style={{ margin: 0, color: MUTED, lineHeight: 1.6, fontSize: 13 }}>Automatically create encrypted off-site backups of this business workspace.</p>
+          <small
+            style={{
+              color: MUTED,
+              fontSize: 10,
+              fontWeight: 800,
+              letterSpacing: ".12em",
+            }}
+          >
+            AUTOMATED DATA PROTECTION
+          </small>
+
+          <h3
+            style={{
+              margin: "6px 0",
+              color: TEXT,
+              fontSize: 19,
+            }}
+          >
+            Scheduled cloud backups
+          </h3>
+
+          <p
+            style={{
+              margin: 0,
+              color: MUTED,
+              lineHeight: 1.6,
+              fontSize: 13,
+            }}
+          >
+            Automatically create encrypted off-site backups of this
+            business workspace.
+          </p>
         </div>
-        <div style={{ color: MUTED, fontSize: 12, whiteSpace: "nowrap" }}>{activeCount} active schedule{activeCount === 1 ? "" : "s"}</div>
+
+        <div
+          style={{
+            color: MUTED,
+            fontSize: 12,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {activeCount} active schedule
+          {activeCount === 1 ? "" : "s"}
+        </div>
       </div>
 
-      {notice && <p role="status" style={{ color: "#6EE7B7", fontSize: 13, margin: "14px 0 0" }}>{notice}</p>}
-      {error && <p role="alert" style={{ color: "#FCA5A5", fontSize: 13, margin: "14px 0 0" }}>{error}</p>}
+      {notice && (
+        <p
+          role="status"
+          style={{
+            color: "#6EE7B7",
+            fontSize: 13,
+            margin: "14px 0 0",
+          }}
+        >
+          {notice}
+        </p>
+      )}
 
-      <form onSubmit={saveSchedule} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(165px, 1fr))", gap: 12, marginTop: 18, padding: 15, borderRadius: 10, background: "rgba(0,0,0,.14)", border: `1px solid ${BORDER}` }}>
-        <div style={{ gridColumn: "1 / -1", color: TEXT, fontWeight: 700, fontSize: 14 }}>{editingId ? "Edit schedule" : "Create a schedule"}</div>
-        <label style={{ color: MUTED, fontSize: 12 }}>Frequency
-          <select value={scheduleType} onChange={event => setScheduleType(event.target.value)} style={{ ...fieldStyle, display: "block", marginTop: 6 }}>
-            <option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
+      {error && (
+        <p
+          role="alert"
+          style={{
+            color: "#FCA5A5",
+            fontSize: 13,
+            margin: "14px 0 0",
+          }}
+        >
+          {error}
+        </p>
+      )}
+
+      <form
+        onSubmit={saveSchedule}
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(165px, 1fr))",
+          gap: 12,
+          marginTop: 18,
+          padding: 15,
+          borderRadius: 10,
+          background: "rgba(0,0,0,.14)",
+          border: `1px solid ${BORDER}`,
+        }}
+      >
+        <div
+          style={{
+            gridColumn: "1 / -1",
+            color: TEXT,
+            fontWeight: 700,
+            fontSize: 14,
+          }}
+        >
+          {editingId ? "Edit schedule" : "Create a schedule"}
+        </div>
+
+        <label style={{ color: MUTED, fontSize: 12 }}>
+          Frequency
+          <select
+            value={scheduleType}
+            onChange={(event) =>
+              setScheduleType(event.target.value)
+            }
+            style={{
+              ...fieldStyle,
+              display: "block",
+              marginTop: 6,
+            }}
+          >
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
           </select>
         </label>
-        {scheduleType === "weekly" && <label style={{ color: MUTED, fontSize: 12 }}>Day of week
-          <select value={weekday} onChange={event => setWeekday(event.target.value)} style={{ ...fieldStyle, display: "block", marginTop: 6 }}>{WEEKDAYS.map((day, index) => <option key={day} value={index}>{day}</option>)}</select>
-        </label>}
-        {scheduleType === "monthly" && <label style={{ color: MUTED, fontSize: 12 }}>Day of month
-          <select value={dayOfMonth} onChange={event => setDayOfMonth(event.target.value)} style={{ ...fieldStyle, display: "block", marginTop: 6 }}>{Array.from({ length: 28 }, (_, index) => index + 1).map(day => <option key={day} value={day}>{day}</option>)}</select>
-        </label>}
-        <label style={{ color: MUTED, fontSize: 12 }}>Backup time
-          <input type="time" value={timeOfDay} onChange={event => setTimeOfDay(event.target.value)} required style={{ ...fieldStyle, display: "block", marginTop: 6 }} />
+
+        {scheduleType === "weekly" && (
+          <label style={{ color: MUTED, fontSize: 12 }}>
+            Day of week
+            <select
+              value={weekday}
+              onChange={(event) => setWeekday(event.target.value)}
+              style={{
+                ...fieldStyle,
+                display: "block",
+                marginTop: 6,
+              }}
+            >
+              {WEEKDAYS.map((day, index) => (
+                <option key={day} value={index}>
+                  {day}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        {scheduleType === "monthly" && (
+          <label style={{ color: MUTED, fontSize: 12 }}>
+            Day of month
+            <select
+              value={dayOfMonth}
+              onChange={(event) =>
+                setDayOfMonth(event.target.value)
+              }
+              style={{
+                ...fieldStyle,
+                display: "block",
+                marginTop: 6,
+              }}
+            >
+              {Array.from(
+                { length: 31 },
+                (_, index) => index + 1
+              ).map((day) => (
+                <option key={day} value={day}>
+                  {day}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        <label style={{ color: MUTED, fontSize: 12 }}>
+          Backup time
+          <input
+            type="time"
+            value={timeOfDay}
+            onChange={(event) =>
+              setTimeOfDay(event.target.value)
+            }
+            required
+            style={{
+              ...fieldStyle,
+              display: "block",
+              marginTop: 6,
+            }}
+          />
         </label>
-        <label style={{ color: MUTED, fontSize: 12 }}>Timezone
-          <select value={timezone} onChange={event => setTimezone(event.target.value)} style={{ ...fieldStyle, display: "block", marginTop: 6 }}>{TIMEZONES.map(zone => <option key={zone} value={zone}>{zone.replaceAll("_", " ")}</option>)}</select>
+
+        <label style={{ color: MUTED, fontSize: 12 }}>
+          Timezone
+          <select
+            value={timezone}
+            onChange={(event) => setTimezone(event.target.value)}
+            style={{
+              ...fieldStyle,
+              display: "block",
+              marginTop: 6,
+            }}
+          >
+            {availableTimezones.map((zone) => (
+              <option key={zone} value={zone}>
+                {zone.replaceAll("_", " ")}
+              </option>
+            ))}
+          </select>
         </label>
-        <label style={{ color: MUTED, fontSize: 12 }}>Keep backups (days)
-          <input type="number" min="1" max="3650" value={retentionDays} onChange={event => setRetentionDays(event.target.value)} required style={{ ...fieldStyle, display: "block", marginTop: 6 }} />
+
+        <label style={{ color: MUTED, fontSize: 12 }}>
+          Keep backups (days)
+          <input
+            type="number"
+            min="1"
+            max="3650"
+            value={retentionDays}
+            onChange={(event) =>
+              setRetentionDays(event.target.value)
+            }
+            required
+            style={{
+              ...fieldStyle,
+              display: "block",
+              marginTop: 6,
+            }}
+          />
         </label>
-        <label style={{ color: MUTED, fontSize: 12 }}>Minimum restore points
-          <input type="number" min="1" max="100" value={minimumRestorePoints} onChange={event => setMinimumRestorePoints(event.target.value)} required style={{ ...fieldStyle, display: "block", marginTop: 6 }} />
+
+        <label style={{ color: MUTED, fontSize: 12 }}>
+          Minimum restore points
+          <input
+            type="number"
+            min="1"
+            max="100"
+            value={minimumRestorePoints}
+            onChange={(event) =>
+              setMinimumRestorePoints(event.target.value)
+            }
+            required
+            style={{
+              ...fieldStyle,
+              display: "block",
+              marginTop: 6,
+            }}
+          />
         </label>
-        <div style={{ gridColumn: "1 / -1", display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
-          {editingId && <button type="button" onClick={resetForm} disabled={saving} style={buttonStyle}>Cancel edit</button>}
-          <button type="submit" disabled={saving} style={primaryStyle}>{saving ? "Saving…" : editingId ? "Save changes" : "Create schedule"}</button>
+
+        <div
+          style={{
+            gridColumn: "1 / -1",
+            display: "flex",
+            justifyContent: "flex-end",
+            gap: 8,
+            flexWrap: "wrap",
+          }}
+        >
+          {editingId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              disabled={saving}
+              style={buttonStyle}
+            >
+              Cancel edit
+            </button>
+          )}
+
+          <button
+            type="submit"
+            disabled={saving}
+            style={primaryStyle}
+          >
+            {saving
+              ? "Saving…"
+              : editingId
+                ? "Save changes"
+                : "Create schedule"}
+          </button>
         </div>
       </form>
 
       <div style={{ marginTop: 18 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-          <strong style={{ color: TEXT, fontSize: 14 }}>Your schedules</strong>
-          <button type="button" onClick={loadSchedules} disabled={loading || saving} style={{ ...buttonStyle, minHeight: 30, fontSize: 12 }}>Refresh</button>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 10,
+          }}
+        >
+          <strong style={{ color: TEXT, fontSize: 14 }}>
+            Your schedules
+          </strong>
+
+          <button
+            type="button"
+            onClick={loadSchedules}
+            disabled={loading || saving}
+            style={{
+              ...buttonStyle,
+              minHeight: 30,
+              fontSize: 12,
+            }}
+          >
+            Refresh
+          </button>
         </div>
-        {loading ? <p style={{ color: MUTED, fontSize: 13 }}>Loading schedules…</p> : schedules.length === 0 ? <p style={{ color: MUTED, fontSize: 13 }}>No automated schedules yet. Create one above to get started.</p> : (
-          <div style={{ display: "grid", gap: 9, marginTop: 10 }}>
-            {schedules.map(schedule => (
-              <div key={schedule.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14, flexWrap: "wrap", padding: "12px 13px", border: `1px solid ${BORDER}`, borderRadius: 9 }}>
-                <div style={{ minWidth: 0, flex: "1 1 250px" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <strong style={{ color: TEXT, fontSize: 13 }}>{describeSchedule(schedule)}</strong>
-                    <span style={{ color: schedule.status === "active" ? "#6EE7B7" : schedule.status === "paused" ? "#FCD34D" : MUTED, fontSize: 10, fontWeight: 800, textTransform: "uppercase" }}>{schedule.status}</span>
+
+        {loading ? (
+          <p style={{ color: MUTED, fontSize: 13 }}>
+            Loading schedules…
+          </p>
+        ) : schedules.length === 0 ? (
+          <p style={{ color: MUTED, fontSize: 13 }}>
+            No automated schedules yet. Create one above to get
+            started.
+          </p>
+        ) : (
+          <div
+            style={{
+              display: "grid",
+              gap: 9,
+              marginTop: 10,
+            }}
+          >
+            {schedules.map((schedule) => (
+              <div
+                key={schedule.id}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 14,
+                  flexWrap: "wrap",
+                  padding: "12px 13px",
+                  border: `1px solid ${BORDER}`,
+                  borderRadius: 9,
+                }}
+              >
+                <div
+                  style={{
+                    minWidth: 0,
+                    flex: "1 1 250px",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <strong
+                      style={{ color: TEXT, fontSize: 13 }}
+                    >
+                      {describeSchedule(schedule)}
+                    </strong>
+
+                    <span
+                      style={{
+                        color:
+                          schedule.status === "active"
+                            ? "#6EE7B7"
+                            : schedule.status === "paused"
+                              ? "#FCD34D"
+                              : MUTED,
+                        fontSize: 10,
+                        fontWeight: 800,
+                        textTransform: "uppercase",
+                      }}
+                    >
+                      {schedule.status}
+                    </span>
                   </div>
-                  <small style={{ display: "block", color: MUTED, marginTop: 5, fontSize: 11 }}>{schedule.timezone} · Next: {formatInTimezone(schedule.nextRunAt, schedule.timezone)}</small>
-                  <small style={{ display: "block", color: MUTED, marginTop: 3, fontSize: 11 }}>Retention {schedule.retentionDays} days · Minimum {schedule.minimumRestorePoints} restore points{schedule.lastRunAt ? ` · Last run ${formatInTimezone(schedule.lastRunAt, schedule.timezone)}` : ""}</small>
+
+                  <small
+                    style={{
+                      display: "block",
+                      color: MUTED,
+                      marginTop: 5,
+                      fontSize: 11,
+                    }}
+                  >
+                    {schedule.timezone} · Next:{" "}
+                    {formatInTimezone(
+                      schedule.nextRunAt,
+                      schedule.timezone
+                    )}
+                  </small>
+
+                  <small
+                    style={{
+                      display: "block",
+                      color: MUTED,
+                      marginTop: 3,
+                      fontSize: 11,
+                    }}
+                  >
+                    Retention {schedule.retentionDays} days ·
+                    Minimum {schedule.minimumRestorePoints} restore
+                    points
+                    {schedule.lastRunAt
+                      ? ` · Last run ${formatInTimezone(
+                          schedule.lastRunAt,
+                          schedule.timezone
+                        )}`
+                      : ""}
+                  </small>
                 </div>
+
                 {schedule.status !== "completed" && (
-                  <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-                    <button type="button" onClick={() => beginEdit(schedule)} disabled={saving} style={buttonStyle}>Edit</button>
-                    <button type="button" onClick={() => changeScheduleState(schedule)} disabled={saving} style={buttonStyle}>{schedule.enabled ? "Pause" : "Resume"}</button>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: 7,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => beginEdit(schedule)}
+                      disabled={saving}
+                      style={buttonStyle}
+                    >
+                      Edit
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => changeScheduleState(schedule)}
+                      disabled={saving}
+                      style={buttonStyle}
+                    >
+                      {schedule.enabled ? "Pause" : "Resume"}
+                    </button>
                   </div>
                 )}
               </div>
@@ -241,7 +732,19 @@ export default function BackupManagementPanel() {
           </div>
         )}
       </div>
-      <p style={{ color: MUTED, fontSize: 11, lineHeight: 1.5, margin: "14px 0 0" }}>Backups run on the server, even when you are signed out. Times are interpreted in the timezone shown. Detailed execution history will be added separately.</p>
+
+      <p
+        style={{
+          color: MUTED,
+          fontSize: 11,
+          lineHeight: 1.5,
+          margin: "14px 0 0",
+        }}
+      >
+        Backups run on the server, even when you are signed out.
+        Times are interpreted in the timezone shown. Detailed
+        execution history will be added separately.
+      </p>
     </article>
   );
 }

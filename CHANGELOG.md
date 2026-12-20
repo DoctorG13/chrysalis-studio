@@ -1,3 +1,14 @@
+
+### BizziBuddi Automated Backup Management - Form Settings Fix
+
+- Set the default backup timezone to `Australia/Brisbane` instead of relying on browser-detected timezone settings.
+- Expanded the timezone selector to include supported IANA timezones.
+- Preserved the selected schedule settings after creating or editing a backup schedule.
+- Corrected the return to Create mode so it no longer resets the user's selected values.
+- Retained support for monthly schedules on days 1–31.
+
+**Testing:** Passed. Production build, backup schedule tests, database tests and API tests. Browser testing confirmed default values, schedule creation, editing without duplicate records, and preservation of selected settings.
+
 # Unreleased — Backup Management screen
 
 ### Added
