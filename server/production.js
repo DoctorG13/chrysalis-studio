@@ -8,6 +8,9 @@ import {
   handleBizziBuddiAuthRequest,
   clearExpiredBizziBuddiAuthState,
   getSessionUser,
+  startBizziBuddiBackupScheduler,
+  stopBizziBuddiBackupScheduler,
+  closeBizziBuddiAuthDatabase,
 } from "./bizzibuddi-auth.js";
 
 import {
@@ -617,7 +620,7 @@ function createGateway() {
   });
 }
 
-function shutdown(code = 0) {
+async function shutdown(code = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
 
@@ -631,6 +634,21 @@ function shutdown(code = 0) {
 
   for (const child of children.values()) {
     if (!child.killed) child.kill("SIGTERM");
+  }
+
+  try {
+    // Allow any active scheduled backup or cloud upload to finish.
+    await stopBizziBuddiBackupScheduler();
+  } catch (error) {
+    code = 1;
+    log(`Error stopping BizziBuddi backup scheduler: ${error.message}`);
+  }
+
+  try {
+    closeBizziBuddiAuthDatabase();
+  } catch (error) {
+    code = 1;
+    log(`Error closing BizziBuddi auth database: ${error.message}`);
   }
 
   setTimeout(() => process.exit(code), 750);
@@ -671,6 +689,8 @@ async function main() {
 
   for (const service of dependentServices) spawnService(service);
   await Promise.all(dependentServices.map((service) => checkHealth(service)));
+
+  startBizziBuddiBackupScheduler();
 
   gateway = createGateway();
   gateway.listen(PORT, "0.0.0.0", () => {

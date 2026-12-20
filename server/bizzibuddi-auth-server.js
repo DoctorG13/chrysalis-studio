@@ -4,6 +4,8 @@ import {
   clearExpiredBizziBuddiAuthState,
   closeBizziBuddiAuthDatabase,
   handleBizziBuddiAuthRequest,
+  startBizziBuddiBackupScheduler,
+  stopBizziBuddiBackupScheduler,
 } from "./bizzibuddi-auth.js";
 
 const DEFAULT_PORT = 4185;
@@ -24,22 +26,54 @@ const port = Number(
   process.env.BIZZIBUDDI_AUTH_API_PORT || DEFAULT_PORT
 );
 
-server.listen(port, "127.0.0.1", () => {
-  console.log(
-    `BizziBuddi authentication API listening on http://127.0.0.1:${port}`
-  );
-});
-
 const cleanupTimer = setInterval(
   clearExpiredBizziBuddiAuthState,
   5 * 60 * 1000
 );
 
-function shutdown() {
+let shuttingDown = false;
+
+async function shutdown(code = 0) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+
   clearInterval(cleanupTimer);
+
+  try {
+    await stopBizziBuddiBackupScheduler();
+  } catch (error) {
+    console.error(
+      "[BizziBuddi auth] Backup scheduler shutdown failed:",
+      error
+    );
+    code = 1;
+  }
+
   closeBizziBuddiAuthDatabase();
-  server.close(() => process.exit(0));
+
+  server.close(() => process.exit(code));
 }
 
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
+server.listen(port, "127.0.0.1", () => {
+  try {
+    startBizziBuddiBackupScheduler();
+
+    console.log(
+      `BizziBuddi authentication API listening on http://127.0.0.1:${port}`
+    );
+  } catch (error) {
+    console.error(
+      "[BizziBuddi auth] Startup failed:",
+      error
+    );
+    void shutdown(1);
+  }
+});
+
+server.on("error", (error) => {
+  console.error("[BizziBuddi auth] Server error:", error);
+  void shutdown(1);
+});
+
+process.on("SIGINT", () => void shutdown(0));
+process.on("SIGTERM", () => void shutdown(0));

@@ -1,3 +1,23 @@
+# Unreleased — Automated encrypted cloud backups
+
+### Added
+- Added configurable account-level backup schedules with support for creating, updating, pausing and resuming scheduled backups.
+- Added automated encrypted Google Cloud backup uploads using account-scoped backup data.
+- Added cloud backup restoration with integrity and account-ownership validation, automatic pre-restore safety backups and temporary-file cleanup.
+- Added scheduled backup execution tracking and a shared scheduler lease to prevent duplicate execution across server processes.
+- Added configurable retention periods and minimum restore-point protection for scheduled backups.
+
+### Improved
+- Delete expired cloud backups before their local copies, preserving local backups when cloud deletion fails.
+- Keep manual and safety backups protected from automatic retention cleanup.
+- Preserve backup execution history and recover safely from interrupted retention cleanup.
+- Integrate backup scheduler startup and graceful shutdown into development and production server processes.
+
+### Testing
+- Added isolated tests for backup schedules, scheduler execution, cloud backup operations, cloud restore API, retention and database migrations.
+- Backup scheduler, retention, cloud backup, schedule API and cloud restore tests passed.
+- Production release checks, workflow contract checks and production build passed.
+
 # Unreleased — Account Backup Restore Reliability
 
 ### Fixed

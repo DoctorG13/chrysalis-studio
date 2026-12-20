@@ -1,11 +1,28 @@
 import { DatabaseSync, backup as sqliteBackup } from "node:sqlite";
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { BIZZI_BUDDI_FIELD_TYPES, BIZZI_BUDDI_INDUSTRY_TEMPLATES } from "./bizzibuddi-business-config.js";
 import { askBuddiOpenAI } from "./buddi-ai.js";
 import { fromCents, toCents } from "../shared/money.js";
 import { createAccountBackup, listAccountBackups, restoreAccountBackup, validateAccountBackup, deleteAccountBackup, renameAccountBackup } from "./bizzibuddi-account-backups.js";
+import {
+  listBackupSchedules,
+  createBackupSchedule,
+  updateBackupSchedule,
+  pauseBackupSchedule,
+  resumeBackupSchedule,
+} from "./bizzibuddi-backup-schedules.js";
+import {
+  startBackupScheduler,
+  stopBackupScheduler,
+} from "./bizzibuddi-backup-scheduler.js";
+import {
+  createGoogleCloudBackupUploader,
+  createGoogleCloudBackupDownloader,
+  createGoogleCloudBackupDeleter,
+} from "./bizzibuddi-cloud-backups.js";
 
 const COOKIE_NAME = "bizzibuddi_session";
 const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
@@ -5331,7 +5348,11 @@ function deleteBizziBuddiQuote(userId, quoteId) {
   return getDatabase().prepare("DELETE FROM bizzibuddi_quotes WHERE id = ? AND user_id = ?").run(quoteId, userId).changes > 0;
 }
 
-export async function handleBizziBuddiAuthRequest(request, response) {
+export async function handleBizziBuddiAuthRequest(
+  request,
+  response,
+  dependencies = {}
+) {
   const url = new URL(
     request.url || "/",
     `http://${request.headers.host || "localhost"}`
@@ -5383,6 +5404,158 @@ export async function handleBizziBuddiAuthRequest(request, response) {
   }
 
   try {
+    // Automated backup schedule management
+    if (
+      url.pathname === "/api/bizzibuddi/auth/backup-schedules" &&
+      ["GET", "POST"].includes(request.method)
+    ) {
+      const user = getSessionUser(request);
+
+      if (!user) {
+        sendJson(response, 401, {
+          ok: false,
+          authenticated: false,
+          error: "Authentication required.",
+        });
+        return true;
+      }
+
+      if (request.method === "GET") {
+        sendJson(response, 200, {
+          ok: true,
+          authenticated: true,
+          schedules: listBackupSchedules(getDatabase(), user.id),
+        });
+        return true;
+      }
+
+      const payload = await readJsonBody(request);
+      const schedule = createBackupSchedule(getDatabase(), user.id, payload);
+
+      sendJson(response, 201, {
+        ok: true,
+        authenticated: true,
+        schedule,
+      });
+      return true;
+    }
+
+    const backupSchedulePause = url.pathname.match(
+      /^\/api\/bizzibuddi\/auth\/backup-schedules\/([^/]+)\/pause$/
+    );
+
+    if (backupSchedulePause && request.method === "POST") {
+      const user = getSessionUser(request);
+
+      if (!user) {
+        sendJson(response, 401, {
+          ok: false,
+          authenticated: false,
+          error: "Authentication required.",
+        });
+        return true;
+      }
+
+      const schedule = pauseBackupSchedule(
+        getDatabase(),
+        user.id,
+        decodeURIComponent(backupSchedulePause[1])
+      );
+
+      if (!schedule) {
+        sendJson(response, 404, {
+          ok: false,
+          error: "Backup schedule not found.",
+        });
+        return true;
+      }
+
+      sendJson(response, 200, {
+        ok: true,
+        authenticated: true,
+        schedule,
+      });
+      return true;
+    }
+
+    const backupScheduleResume = url.pathname.match(
+      /^\/api\/bizzibuddi\/auth\/backup-schedules\/([^/]+)\/resume$/
+    );
+
+    if (backupScheduleResume && request.method === "POST") {
+      const user = getSessionUser(request);
+
+      if (!user) {
+        sendJson(response, 401, {
+          ok: false,
+          authenticated: false,
+          error: "Authentication required.",
+        });
+        return true;
+      }
+
+      const schedule = resumeBackupSchedule(
+        getDatabase(),
+        user.id,
+        decodeURIComponent(backupScheduleResume[1])
+      );
+
+      if (!schedule) {
+        sendJson(response, 404, {
+          ok: false,
+          error: "Backup schedule not found.",
+        });
+        return true;
+      }
+
+      sendJson(response, 200, {
+        ok: true,
+        authenticated: true,
+        schedule,
+      });
+      return true;
+    }
+
+    const backupScheduleItem = url.pathname.match(
+      /^\/api\/bizzibuddi\/auth\/backup-schedules\/([^/]+)$/
+    );
+
+    if (backupScheduleItem && request.method === "PUT") {
+      const user = getSessionUser(request);
+
+      if (!user) {
+        sendJson(response, 401, {
+          ok: false,
+          authenticated: false,
+          error: "Authentication required.",
+        });
+        return true;
+      }
+
+      const payload = await readJsonBody(request);
+
+      const schedule = updateBackupSchedule(
+        getDatabase(),
+        user.id,
+        decodeURIComponent(backupScheduleItem[1]),
+        payload
+      );
+
+      if (!schedule) {
+        sendJson(response, 404, {
+          ok: false,
+          error: "Backup schedule not found.",
+        });
+        return true;
+      }
+
+      sendJson(response, 200, {
+        ok: true,
+        authenticated: true,
+        schedule,
+      });
+      return true;
+    }
     if (url.pathname === "/api/bizzibuddi/auth/account-backups" && ["GET", "POST"].includes(request.method)) {
       const user = getSessionUser(request);
       if (!user) {
@@ -5425,6 +5598,86 @@ export async function handleBizziBuddiAuthRequest(request, response) {
         logoRestored: restored.logoRestored,
         safetyBackup,
       });
+      return true;
+    }
+
+        const cloudBackupRestore = url.pathname.match(
+      /^\/api\/bizzibuddi\/auth\/cloud-backups\/([^/]+)\/restore$/
+    );
+
+    if (cloudBackupRestore && request.method === "POST") {
+      const user = getSessionUser(request);
+
+      if (!user) {
+        sendJson(response, 401, {
+          ok: false,
+          authenticated: false,
+          error: "Authentication required.",
+        });
+        return true;
+      }
+
+      const backupId = decodeURIComponent(cloudBackupRestore[1]);
+      const temporaryDirectory = mkdtempSync(
+        join(tmpdir(), "bizzibuddi-cloud-restore-")
+      );
+
+      try {
+        const downloadBackupFactory =
+          dependencies.createGoogleCloudBackupDownloader ??
+          createGoogleCloudBackupDownloader;
+
+        const downloadBackup = downloadBackupFactory({
+          destinationDirectory: temporaryDirectory,
+        });
+
+        const downloaded = await downloadBackup(user.id, backupId);
+        const db = getDatabase();
+
+        validateAccountBackup(
+          db,
+          user.id,
+          temporaryDirectory,
+          backupId
+        );
+
+        const safetyBackup = createAccountBackup(
+          db,
+          user.id,
+          DATA_DIR,
+          BACKUP_DIR,
+          "Safety backup before cloud restore",
+          "safety"
+        );
+
+        const restored = restoreAccountBackup(
+          db,
+          user.id,
+          temporaryDirectory,
+          DATA_DIR,
+          backupId
+        );
+
+        sendJson(response, 200, {
+          ok: true,
+          authenticated: true,
+          source: "cloud",
+          restored,
+          photosRestored: restored.photosRestored,
+          logoRestored: restored.logoRestored,
+          safetyBackup,
+          downloaded: {
+            checksum: downloaded.checksum,
+            size: downloaded.size,
+          },
+        });
+      } finally {
+        rmSync(temporaryDirectory, {
+          recursive: true,
+          force: true,
+        });
+      }
+
       return true;
     }
 
@@ -7285,12 +7538,21 @@ export async function handleBizziBuddiAuthRequest(request, response) {
     return true;
   } catch (error) {
     console.error("BizziBuddi authentication request failed:", error);
-
-    const status = /already exists|Username|email address|full name|Password|Business name|Invoice amount|Expense|Job price|invoice|payment|Payment|refund|Refund|Template|template task|production template|START FRESH|confirmation|business data|logo must be|job photo|job photos|photo category|photo captions|PNG, JPEG|10 MB|image to upload/.test(
-      error instanceof Error ? error.message : ""
+    const status = url.pathname.startsWith(
+      "/api/bizzibuddi/auth/backup-schedules"
     )
-      ? 400
-      : 500;
+      ? (
+          /SQLITE|database|constraint|locked|I\/O|no such table|FOREIGN KEY|UNIQUE constraint/i.test(
+            error instanceof Error ? error.message : ""
+          )
+            ? 500
+            : 400
+        )
+      : /already exists|Username|email address|full name|Password|Business name|Invoice amount|Expense|Job price|invoice|payment|Payment|refund|Refund|Template|template task|production template|START FRESH|confirmation|business data|logo must be|job photo|job photos|photo category|photo captions|PNG, JPEG|10 MB|image to upload/.test(
+          error instanceof Error ? error.message : ""
+        )
+        ? 400
+        : 500;
 
     sendJson(response, status, {
       ok: false,
@@ -7298,6 +7560,54 @@ export async function handleBizziBuddiAuthRequest(request, response) {
     });
     return true;
   }
+}
+
+export function startBizziBuddiBackupScheduler() {
+  const cloudSettings = [
+    process.env.GCS_BUCKET,
+    process.env.GCS_SERVICE_ACCOUNT_JSON_BASE64,
+    process.env.BIZZIBUDDI_BACKUP_ENCRYPTION_KEY_BASE64,
+  ];
+
+  const configuredSettings = cloudSettings.filter(
+    (value) => String(value || "").trim()
+  ).length;
+
+  if (configuredSettings === 0) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error(
+        "Google Cloud backup configuration is required in production."
+      );
+    }
+
+    console.warn(
+      "[backup-scheduler] Cloud backup configuration is absent. Scheduled backups are disabled in this environment."
+    );
+
+    return;
+  }
+
+  const uploadBackup = createGoogleCloudBackupUploader({
+    backupDirectory: BACKUP_DIR,
+  });
+
+  const deleteCloudBackup = createGoogleCloudBackupDeleter();
+
+  startBackupScheduler(getDatabase(), {
+    dbPath: DB_PATH,
+    dataDirectory: DATA_DIR,
+    backupDirectory: BACKUP_DIR,
+    uploadBackup,
+    deleteCloudBackup,
+  });
+
+  console.log(
+    "[backup-scheduler] Encrypted Google Cloud backups are enabled."
+  );
+}
+
+export async function stopBizziBuddiBackupScheduler() {
+  await stopBackupScheduler();
 }
 
 export function closeBizziBuddiAuthDatabase() {
