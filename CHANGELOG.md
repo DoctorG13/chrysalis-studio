@@ -1,3 +1,20 @@
+# Unreleased — Backup Management screen
+
+### Added
+- Added an Automated backups section to BizziBuddi Settings with account-scoped schedule listing and creation.
+- Added daily, weekly and monthly schedules with configurable run time, timezone, retention period and minimum restore points.
+- Added schedule editing and pause/resume controls using the existing authenticated backup schedule API.
+- Displayed each schedule's status, next run and last run in its configured timezone.
+- Kept manual backup creation, restore, rename and delete workflows unchanged.
+
+### Notes
+- Detailed execution history and remote restore-point browsing are not yet exposed by the account API and are intentionally not represented as available UI features.
+- Schedule deletion is not exposed by the current API; completed schedules remain visible as historical schedule entries.
+
+### Testing
+- Existing backup schedule database, API, scheduler, cloud backup and account backup test suites remain the required regression checks.
+- Production build and browser acceptance testing are pending.
+
 # Unreleased — Automated encrypted cloud backups
 
 ### Added
