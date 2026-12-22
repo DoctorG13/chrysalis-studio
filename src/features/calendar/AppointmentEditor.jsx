@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import ChrysalisActionButton from "./ChrysalisActionButton";
 import { ThriveDialog, useThriveDialog } from "../../components/common/ThriveDialog";
+import { SELECTABLE_APPOINTMENT_STATUSES, isSelectableAppointmentStatus } from "../../../shared/appointmentStatuses.js";
 
 const APPOINTMENT_TYPES = [
   "Consultation",
@@ -12,7 +13,7 @@ const APPOINTMENT_TYPES = [
   "Other",
 ];
 
-const STATUSES = ["Scheduled", "Confirmed", "Completed", "Cancelled"];
+const STATUSES = SELECTABLE_APPOINTMENT_STATUSES;
 
 function toDateInput(value) {
   if (!value) return "";
@@ -37,7 +38,7 @@ function emptyAppointment(date = "") {
     time: "09:00",
     duration: 60,
     location: "",
-    status: "Scheduled",
+    status: "New Job",
     notes: "",
   };
 }
@@ -64,7 +65,7 @@ function formatTime(value) {
 }
 
 function findAppointmentConflict(appointments, form) {
-  if (!form.date || form.status === "Cancelled" || form.status === "Completed") {
+  if (!form.date || String(form.status || "").trim().toLowerCase() === "cancelled") {
     return null;
   }
 
@@ -76,7 +77,7 @@ function findAppointmentConflict(appointments, form) {
     if (String(appointment.date) !== String(form.date)) return false;
 
     const status = String(appointment.status || "Scheduled").trim().toLowerCase();
-    if (["cancelled", "completed"].includes(status)) return false;
+    if (status === "cancelled") return false;
 
     const otherStart = timeToMinutes(appointment.time);
     const otherEnd = otherStart + Math.max(5, Number(appointment.duration) || 60);
@@ -226,6 +227,9 @@ export default function AppointmentEditor({
 
           <Field label="Status">
             <select value={form.status} onChange={(event) => updateField("status", event.target.value)} style={inputStyle}>
+              {!isSelectableAppointmentStatus(form.status) && form.status && (
+                <option value={form.status} disabled>{form.status} (existing record)</option>
+              )}
               {STATUSES.map((status) => <option key={status} value={status}>{status}</option>)}
             </select>
           </Field>

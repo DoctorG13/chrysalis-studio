@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { BIZZI_BUDDI_FIELD_TYPES, BIZZI_BUDDI_INDUSTRY_TEMPLATES } from "./bizzibuddi-business-config.js";
 import { askBuddiOpenAI } from "./buddi-ai.js";
 import { fromCents, toCents } from "../shared/money.js";
+import { isSelectableAppointmentStatus, normalizeAppointmentStatus, isCancelledAppointmentStatus } from "../shared/appointmentStatuses.js";
 
 const COOKIE_NAME = "bizzibuddi_session";
 const SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
@@ -3293,7 +3294,7 @@ function deleteExpense(userId, expenseId) {
   return toExpense(expense);
 }
 
-function validateCalendarPayload(payload) {
+function validateCalendarPayload(payload, existingStatus = "") {
   const title = String(payload?.title || "").trim();
   const date = String(payload?.date || "").trim();
   const time = String(payload?.time || "").trim();
@@ -3302,14 +3303,21 @@ function validateCalendarPayload(payload) {
   const notes = String(payload?.notes || "").trim();
   const duration = Number(payload?.duration ?? 60);
   const buffer = Number(payload?.buffer ?? 0);
-  const status = String(payload?.status || "Booked").trim();
+  const status = normalizeAppointmentStatus(payload?.status || "New Job");
+  const currentStatus = normalizeAppointmentStatus(existingStatus);
 
   if (!title || title.length > 160) throw new Error("Appointment title is required and must be 160 characters or fewer.");
   if (!isValidDateString(date)) throw new Error("Please enter a valid appointment date.");
   if (!isValidTimeString(time)) throw new Error("Please enter a valid appointment time.");
   if (!Number.isInteger(duration) || duration < 5 || duration > 1440) throw new Error("Appointment duration must be between 5 and 1440 minutes.");
   if (!Number.isInteger(buffer) || buffer < 0 || buffer > 480) throw new Error("Appointment buffer must be between 0 and 480 minutes.");
-  if (!["Booked", "Confirmed", "Pending", "Cancelled"].includes(status)) throw new Error("Please select a valid appointment status.");
+
+  const isUnchangedExistingStatus = Boolean(currentStatus) &&
+    status === currentStatus &&
+    !isSelectableAppointmentStatus(currentStatus);
+  if (!isSelectableAppointmentStatus(status) && !isUnchangedExistingStatus) {
+    throw new Error("Please select a valid appointment status.");
+  }
 
   return {
     title,
@@ -3401,7 +3409,12 @@ function createCalendarEntry(userId, payload) {
 }
 
 function updateCalendarEntry(userId, entryId, payload) {
-  const values = validateCalendarPayload(payload);
+  const existing = getDatabase().prepare(
+    "SELECT status FROM bizzibuddi_calendar WHERE id = ? AND user_id = ?"
+  ).get(entryId, userId);
+  if (!existing) return null;
+
+  const values = validateCalendarPayload(payload, existing.status);
   const person = getCalendarPerson(userId, values.personId);
   const job = getCalendarJob(userId, values.jobId);
 
@@ -4834,7 +4847,7 @@ function getBizziBuddiReports(userId, period = {}) {
   const calendarReport = {
     total: appointments.length,
     upcoming: upcomingAppointments,
-    bookedConfirmed: appointments.filter((item) => !item.status || item.status === "Booked" || item.status === "Confirmed").length,
+    bookedConfirmed: appointments.filter((item) => !isCancelledAppointmentStatus(item.status)).length,
     cancelled: appointments.filter((item) => item.status === "Cancelled").length,
   };
 
