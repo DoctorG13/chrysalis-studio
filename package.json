@@ -36,7 +36,8 @@
     "test:bizzibuddi-backup-retention-migration": "node scripts/test-bizzibuddi-backup-retention-migration.js",
     "test:bizzibuddi-backup-retention-snapshot-migration": "node scripts/test-bizzibuddi-backup-retention-snapshot-migration.js",
     "test:bizzibuddi-backup-schedule-soft-delete-migration": "node scripts/test-bizzibuddi-backup-schedule-soft-delete-migration.js",
-    "test:bizzibuddi-backup-retention": "node scripts/test-bizzibuddi-backup-retention.js"
+    "test:bizzibuddi-backup-retention": "node scripts/test-bizzibuddi-backup-retention.js",
+    "test:appointment-statuses": "node --test scripts/test-appointment-statuses.js"
   },
   "dependencies": {
     "@google-cloud/storage": "^9.1.0",

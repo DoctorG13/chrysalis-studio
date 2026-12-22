@@ -153,9 +153,7 @@ function timeToMinutes(value) {
 }
 
 function isInactiveStatus(status) {
-  return ["cancelled", "completed"].includes(
-    String(status || "").trim().toLowerCase()
-  );
+  return String(status || "").trim().toLowerCase() === "cancelled";
 }
 
 function findAppointmentConflict(database, appointment) {
@@ -171,7 +169,7 @@ function findAppointmentConflict(database, appointment) {
       `SELECT * FROM appointments
        WHERE date = ?
          AND id <> ?
-         AND LOWER(COALESCE(status, 'Scheduled')) NOT IN ('cancelled', 'completed')
+         AND LOWER(COALESCE(status, 'Scheduled')) <> 'cancelled'
        ORDER BY time ASC, created_at ASC, id ASC`
     )
     .all(appointment.date, appointment.id);

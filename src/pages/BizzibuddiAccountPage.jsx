@@ -3,6 +3,7 @@ import BizziBuddiLogo from "../components/common/BizziBuddiLogo";
 import BizziBuddiAccountBuddi from "../components/common/BizziBuddiAccountBuddi";
 import { bizzibuddiPlans, getBizzibuddiPlan, hasBizzibuddiFeature } from "../data/bizzibuddiPlans";
 import { buildBizziBuddiIntelligence } from "../utils/bizzibuddiIntelligence";
+import { SELECTABLE_APPOINTMENT_STATUSES, LEGACY_APPOINTMENT_STATUSES, isSelectableAppointmentStatus, normalizeAppointmentStatus } from "../../shared/appointmentStatuses.js";
 import BizziBuddiDemoWorkspace from "../components/bizzibuddi/BizziBuddiDemoWorkspace";
 import BackupManagementPanel from "../components/bizzibuddi/BackupManagementPanel";
 import {
@@ -8600,7 +8601,7 @@ function exportBizziBuddiReportCsv(reportData) {
     ["Jobs", "Completed", reportData.jobs?.completed ?? 0],
     ["Calendar", "Total appointments", reportData.calendar?.total ?? 0],
     ["Calendar", "Upcoming", reportData.calendar?.upcoming ?? 0],
-    ["Calendar", "Booked / confirmed", reportData.calendar?.bookedConfirmed ?? 0],
+    ["Calendar", "Active appointments", reportData.calendar?.bookedConfirmed ?? 0],
     ["Calendar", "Cancelled", reportData.calendar?.cancelled ?? 0],
     ["Finance", "Total invoiced", reportData.finance?.totalInvoiced ?? 0],
     ["Finance", "Invoice payments", reportData.finance?.totalPaid ?? 0],
@@ -9432,7 +9433,7 @@ function ReportsPanel({ account, onPlans, onBack }) {
               <strong>{calendar.upcoming}</strong>
             </div>
             <div style={reportRow}>
-              <span>Booked / confirmed</span>
+              <span>Active appointments</span>
               <strong>{calendar.bookedConfirmed}</strong>
             </div>
             <div style={reportRow}>
@@ -13217,7 +13218,7 @@ function CalendarPanel({
   }, []);
 
   function getAppointmentColour(appointment) {
-    const status = String(appointment?.status || "Booked")
+    const status = String(appointment?.status || "New Job")
       .trim()
       .toLowerCase();
 
@@ -13261,7 +13262,7 @@ function CalendarPanel({
     if (calendarFilter === "today" && appointment.date !== calendarTodayKey) return false;
     if (calendarFilter === "past" && !(appointment.date && appointment.date < calendarTodayKey)) return false;
     if (calendarFilter === "upcoming" && appointment.date && appointment.date < calendarTodayKey) return false;
-    if (calendarType !== "all" && String(appointment.status || "Booked") !== calendarType) return false;
+    if (calendarType !== "all" && String(appointment.status || "New Job") !== calendarType) return false;
     const query = calendarSearch.trim().toLowerCase();
     if (query) {
       const haystack = [appointment.title, appointment.personName, appointment.jobTitle, appointment.notes]
@@ -13272,7 +13273,18 @@ function CalendarPanel({
     return true;
   });
 
-  const appointmentTypes = ["all", "Booked", "Confirmed", "Pending", "Cancelled"];
+  const legacyAppointmentTypes = LEGACY_APPOINTMENT_STATUSES.filter((status) =>
+    appointments.some((appointment) => normalizeAppointmentStatus(appointment.status) === status)
+  );
+  const hasCancelledAppointments = appointments.some((appointment) =>
+    normalizeAppointmentStatus(appointment.status) === "Cancelled"
+  );
+  const appointmentTypes = [
+    "all",
+    ...SELECTABLE_APPOINTMENT_STATUSES,
+    ...legacyAppointmentTypes,
+    ...(hasCancelledAppointments ? ["Cancelled"] : []),
+  ];
   const calendarCounts = {
     today: appointments.filter((appointment) => appointment.date === calendarTodayKey).length,
     upcoming: appointments.filter((appointment) => !appointment.date || appointment.date >= calendarTodayKey).length,
@@ -13319,7 +13331,7 @@ function CalendarPanel({
         notes: String(form.get("notes") || "").trim(),
         duration: advancedScheduling ? Number(form.get("duration") || 60) : 60,
         buffer: advancedScheduling ? Number(form.get("buffer") || 0) : 0,
-        status: advancedScheduling ? String(form.get("status") || "Booked") : "Booked",
+        status: advancedScheduling ? String(form.get("status") || editingAppointment?.status || "New Job") : (editingAppointment?.status || "New Job"),
       };
 
       if (editingAppointment) {
@@ -13685,7 +13697,7 @@ async function confirmDeleteAppointment() {
                 <span style={{ ...smallText, display: "block", marginTop: 5 }}>
                   {(selectedAppointment.duration || 60) + " min"}
                   {selectedAppointment.buffer ? " · " + selectedAppointment.buffer + " min buffer" : ""}
-                  {" · " + (selectedAppointment.status || "Booked")}
+                  {" · " + (selectedAppointment.status || "New Job")}
                 </span>
               )}
             </div>
@@ -13810,13 +13822,17 @@ async function confirmDeleteAppointment() {
           Status
           <select
             name="status"
-            defaultValue={editingAppointment?.status || "Booked"}
+            defaultValue={editingAppointment?.status || "New Job"}
             style={inputStyle}
           >
-            <option>Booked</option>
-            <option>Confirmed</option>
-            <option>Pending</option>
-            <option>Cancelled</option>
+            {editingAppointment?.status && !isSelectableAppointmentStatus(editingAppointment.status) && (
+              <option value={editingAppointment.status} disabled>
+                {editingAppointment.status} (existing record)
+              </option>
+            )}
+            {SELECTABLE_APPOINTMENT_STATUSES.map((status) => (
+              <option key={status} value={status}>{status}</option>
+            ))}
           </select>
         </label>
       </div>
