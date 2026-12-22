@@ -70,6 +70,7 @@ function createSchema() {
       last_run_at TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
+      deleted_at TEXT,
       UNIQUE (id, user_id),
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
@@ -312,7 +313,98 @@ try {
   assert.equal(resumed.body.schedule.enabled, true);
   assert.equal(resumed.body.schedule.status, "active");
 
+  // Unauthenticated users must not be able to remove schedules.
+  const unauthenticatedDelete = await callApi(
+    handleBizziBuddiAuthRequest,
+    "DELETE",
+    `${basePath}/${scheduleId}`,
+    null
+  );
+
+  assert.equal(unauthenticatedDelete.status, 401);
+
+  // Account B must not be able to remove Account A's schedule.
+  const crossAccountDelete = await callApi(
+    handleBizziBuddiAuthRequest,
+    "DELETE",
+    `${basePath}/${scheduleId}`,
+    tokenB
+  );
+
+  assert.equal(crossAccountDelete.status, 404);
+
+  // Create execution history to verify removal preserves it.
+  const verificationDb = new DatabaseSync(databasePath);
+
+  verificationDb.prepare(`
+    INSERT INTO bizzibuddi_backup_executions (
+      id,
+      schedule_id,
+      user_id,
+      occurrence_key,
+      status,
+      created_at,
+      updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    "api-test-execution",
+    scheduleId,
+    accountA,
+    "api-test-occurrence",
+    "completed",
+    new Date().toISOString(),
+    new Date().toISOString()
+  );
+
+  // Account A can remove its own schedule.
+  const removed = await callApi(
+    handleBizziBuddiAuthRequest,
+    "DELETE",
+    `${basePath}/${scheduleId}`,
+    tokenA
+  );
+
+  assert.equal(removed.status, 200);
+  assert.equal(removed.body.ok, true);
+
+  // The schedule is soft-deleted, not physically deleted.
+  const removedSchedule = verificationDb.prepare(`
+    SELECT deleted_at, enabled, next_run_at
+    FROM bizzibuddi_backup_schedules
+    WHERE id = ?
+      AND user_id = ?
+  `).get(scheduleId, accountA);
+
+  assert.ok(removedSchedule);
+  assert.ok(removedSchedule.deleted_at);
+  assert.equal(removedSchedule.enabled, 0);
+  assert.equal(removedSchedule.next_run_at, null);
+
+  // Existing execution history must remain intact.
+  const preservedExecution = verificationDb.prepare(`
+    SELECT *
+    FROM bizzibuddi_backup_executions
+    WHERE id = ?
+  `).get("api-test-execution");
+
+  assert.ok(preservedExecution);
+  assert.equal(preservedExecution.status, "completed");
+
+  // Removed schedules must no longer appear in the account's list.
+  const listAfterRemoval = await callApi(
+    handleBizziBuddiAuthRequest,
+    "GET",
+    basePath,
+    tokenA
+  );
+
+  assert.equal(listAfterRemoval.status, 200);
+  assert.equal(listAfterRemoval.body.schedules.length, 0);
+
+  verificationDb.close();
+
   // Invalid schedule data must be rejected.
+
   const invalid = await callApi(
     handleBizziBuddiAuthRequest,
     "POST",

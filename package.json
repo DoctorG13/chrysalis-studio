@@ -35,6 +35,7 @@
     "test:bizzibuddi-cloud-restore-api": "node scripts/test-bizzibuddi-cloud-restore-api.js",
     "test:bizzibuddi-backup-retention-migration": "node scripts/test-bizzibuddi-backup-retention-migration.js",
     "test:bizzibuddi-backup-retention-snapshot-migration": "node scripts/test-bizzibuddi-backup-retention-snapshot-migration.js",
+    "test:bizzibuddi-backup-schedule-soft-delete-migration": "node scripts/test-bizzibuddi-backup-schedule-soft-delete-migration.js",
     "test:bizzibuddi-backup-retention": "node scripts/test-bizzibuddi-backup-retention.js"
   },
   "dependencies": {

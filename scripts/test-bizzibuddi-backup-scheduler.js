@@ -44,6 +44,7 @@ function createTestSchema() {
       last_run_at TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
+      deleted_at TEXT,
       UNIQUE (id, user_id),
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
@@ -574,6 +575,75 @@ async function testFailedCloudUploadKeepsLocalBackup() {
   assert.equal(backupCreated, true);
 }
 
+async function testRemovedScheduleIsNotProcessed() {
+  insertSchedule({
+    id: "removed-schedule",
+  });
+
+  // Simulate a schedule that has been soft-deleted.
+  db.prepare(`
+    UPDATE bizzibuddi_backup_schedules
+    SET
+      deleted_at = ?,
+      enabled = 0,
+      next_run_at = NULL
+    WHERE id = ?
+      AND user_id = ?
+  `  ).run(
+    fixedNow.toISOString(),
+    "removed-schedule",
+    accountA
+  );
+
+  // Disable other schedules so this test only evaluates the removed schedule.
+  db.prepare(`
+    UPDATE bizzibuddi_backup_schedules
+    SET
+      enabled = 0,
+      next_run_at = NULL
+    WHERE id != ?
+  `).run("removed-schedule");
+
+  let backupCalls = 0;
+
+  const result = await processDueBackupSchedules(
+    db,
+    createOptions(() => {
+      backupCalls++;
+      return {
+        id: "should-not-be-created",
+      };
+    })
+  );
+
+  // The scheduler must not process the removed schedule.
+  assert.equal(result.acquired, true);
+  assert.equal(result.processed, 0);
+  assert.equal(result.failed, 0);
+  assert.equal(backupCalls, 0);
+
+  // No execution history should have been created for it.
+  const execution = db.prepare(`
+    SELECT *
+    FROM bizzibuddi_backup_executions
+    WHERE schedule_id = ?
+  `).get("removed-schedule");
+
+  assert.equal(execution, undefined);
+
+  // The schedule remains in the database as a soft-deleted record.
+  const schedule = db.prepare(`
+    SELECT deleted_at, enabled, next_run_at
+    FROM bizzibuddi_backup_schedules
+    WHERE id = ?
+  `).get("removed-schedule");
+
+  assert.ok(schedule);
+  assert.ok(schedule.deleted_at);
+  assert.equal(schedule.enabled, 0);
+  assert.equal(schedule.next_run_at, null);
+}
+
 try {
   createTestSchema();
 
@@ -586,6 +656,7 @@ try {
   await testDatabaseIntegrityFailurePreventsBackup();
   await testVerifiedCloudUpload();
   await testFailedCloudUploadKeepsLocalBackup();
+  await testRemovedScheduleIsNotProcessed();
   await testLeaseReleasedAfterProcessing();
   await testExistingLeasePreventsProcessing();
 

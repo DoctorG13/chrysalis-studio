@@ -1134,6 +1134,23 @@ const MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 44,
+    name: "bizzibuddi-backup-schedule-soft-delete",
+    sql: `
+      ALTER TABLE bizzibuddi_backup_schedules
+        ADD COLUMN deleted_at TEXT;
+
+      CREATE INDEX IF NOT EXISTS idx_bizzibuddi_backup_schedules_active
+        ON bizzibuddi_backup_schedules(
+          user_id,
+          enabled,
+          status,
+          next_run_at
+        )
+        WHERE deleted_at IS NULL;
+    `,
+  },
 ];
 
 function assertSupportedNode() {

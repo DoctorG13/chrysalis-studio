@@ -128,7 +128,9 @@ function getScheduleRow(db, userId, scheduleId) {
   return db.prepare(`
     SELECT *
     FROM bizzibuddi_backup_schedules
-    WHERE id = ? AND user_id = ?
+    WHERE id = ?
+      AND user_id = ?
+      AND deleted_at IS NULL
   `).get(scheduleId, userId);
 }
 
@@ -139,6 +141,7 @@ export function listBackupSchedules(db, userId) {
     SELECT *
     FROM bizzibuddi_backup_schedules
     WHERE user_id = ?
+      AND deleted_at IS NULL
     ORDER BY created_at DESC, id DESC
   `).all(userId).map(toSchedule);
 }
@@ -219,7 +222,9 @@ export function updateBackupSchedule(db, userId, scheduleId, payload) {
       status = 'active',
       next_run_at = ?,
       updated_at = ?
-    WHERE id = ? AND user_id = ?
+    WHERE id = ?
+      AND user_id = ?
+      AND deleted_at IS NULL
   `).run(
     schedule.scheduleType,
     schedule.scheduledAt,
@@ -252,6 +257,7 @@ export function pauseBackupSchedule(db, userId, scheduleId) {
     WHERE id = ?
       AND user_id = ?
       AND status != 'completed'
+      AND deleted_at IS NULL
   `).run(now, scheduleId, userId);
 
   if (result.changes === 0) {
@@ -294,8 +300,30 @@ export function resumeBackupSchedule(db, userId, scheduleId) {
       status = 'active',
       next_run_at = ?,
       updated_at = ?
-    WHERE id = ? AND user_id = ?
+    WHERE id = ?
+      AND user_id = ?
+      AND deleted_at IS NULL
   `).run(schedule.nextRunAt, now, scheduleId, userId);
 
   return getBackupSchedule(db, userId, scheduleId);
+}
+
+export function removeBackupSchedule(db, userId, scheduleId) {
+  if (!userId) throw new Error("Authentication required.");
+
+  const now = new Date().toISOString();
+
+  const result = db.prepare(`
+    UPDATE bizzibuddi_backup_schedules
+    SET
+      deleted_at = ?,
+      enabled = 0,
+      next_run_at = NULL,
+      updated_at = ?
+    WHERE id = ?
+      AND user_id = ?
+      AND deleted_at IS NULL
+  `).run(now, now, scheduleId, userId);
+
+  return result.changes > 0;
 }

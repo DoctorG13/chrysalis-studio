@@ -17,14 +17,16 @@
 - Added schedule editing and pause/resume controls using the existing authenticated backup schedule API.
 - Displayed each schedule's status, next run and last run in its configured timezone.
 - Kept manual backup creation, restore, rename and delete workflows unchanged.
+- Added confirmation-based removal of backup schedules, preserving existing backups and execution history.
 
 ### Notes
 - Detailed execution history and remote restore-point browsing are not yet exposed by the account API and are intentionally not represented as available UI features.
-- Schedule deletion is not exposed by the current API; completed schedules remain visible as historical schedule entries.
+- Schedule removal uses account-scoped soft deletion. Existing backup files and execution history are retained, while future scheduled runs are stopped. Completed schedules can also be removed.
 
 ### Testing
 - Existing backup schedule database, API, scheduler, cloud backup and account backup test suites remain the required regression checks.
-- Production build and browser acceptance testing are pending.
+- Backup schedule database, API, scheduler and migration tests passed. Production release checks, workflow contract checks and production build passed.
+- Browser acceptance testing confirmed schedule removal, with the removed schedule retained in the database and existing backup data preserved.
 
 # Unreleased — Automated encrypted cloud backups
 
