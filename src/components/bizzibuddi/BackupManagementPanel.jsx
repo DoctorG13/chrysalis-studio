@@ -112,6 +112,8 @@ export default function BackupManagementPanel() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [editingId, setEditingId] = useState("");
+  const [confirmRemoveId, setConfirmRemoveId] = useState("");
+  const [removingId, setRemovingId] = useState("");
 
   const [scheduleType, setScheduleType] = useState("daily");
   const [timeOfDay, setTimeOfDay] = useState("02:00");
@@ -263,6 +265,32 @@ export default function BackupManagementPanel() {
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function removeSchedule(schedule) {
+    setRemovingId(schedule.id);
+    setError("");
+    setNotice("");
+
+    try {
+      await request(`${API}/${encodeURIComponent(schedule.id)}`, {
+        method: "DELETE",
+      });
+
+      if (editingId === schedule.id) {
+        resetForm();
+      }
+
+      setConfirmRemoveId("");
+      setNotice("Backup schedule removed. Existing backups and history have been kept.");
+      await loadSchedules();
+    } catch (removeError) {
+      setError(
+        removeError.message || "Unable to remove backup schedule."
+      );
+    } finally {
+      setRemovingId("");
     }
   }
 
@@ -700,33 +728,78 @@ export default function BackupManagementPanel() {
                   </small>
                 </div>
 
-                {schedule.status !== "completed" && (
-                  <div
-                    style={{
-                      display: "flex",
-                      gap: 7,
-                      flexWrap: "wrap",
-                    }}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => beginEdit(schedule)}
-                      disabled={saving}
-                      style={buttonStyle}
-                    >
-                      Edit
-                    </button>
+<div
+  style={{
+    display: "flex",
+    alignItems: "center",
+    gap: 7,
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    flex: "0 1 auto",
+  }}
+>
+  {schedule.status !== "completed" && (
+    <>
+      <button
+        type="button"
+        onClick={() => beginEdit(schedule)}
+        disabled={saving || Boolean(removingId)}
+        style={buttonStyle}
+      >
+        Edit
+      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => changeScheduleState(schedule)}
-                      disabled={saving}
-                      style={buttonStyle}
-                    >
-                      {schedule.enabled ? "Pause" : "Resume"}
-                    </button>
-                  </div>
-                )}
+      <button
+        type="button"
+        onClick={() => changeScheduleState(schedule)}
+        disabled={saving || Boolean(removingId)}
+        style={buttonStyle}
+      >
+        {schedule.enabled ? "Pause" : "Resume"}
+      </button>
+    </>
+  )}
+
+  {confirmRemoveId === schedule.id ? (
+    <>
+      <strong style={{ color: TEXT, fontSize: 12 }}>
+        Remove this backup schedule?
+      </strong>
+
+      <span style={{ color: MUTED, fontSize: 11 }}>
+        Existing backups and history will be kept. Future scheduled
+        backups will stop.
+      </span>
+
+      <button
+        type="button"
+        onClick={() => setConfirmRemoveId("")}
+        disabled={removingId === schedule.id}
+        style={buttonStyle}
+      >
+        Cancel
+      </button>
+
+      <button
+        type="button"
+        onClick={() => removeSchedule(schedule)}
+        disabled={removingId === schedule.id}
+        style={buttonStyle}
+      >
+        {removingId === schedule.id ? "Removing..." : "Confirm Removal"}
+      </button>
+    </>
+  ) : (
+    <button
+      type="button"
+      onClick={() => setConfirmRemoveId(schedule.id)}
+      disabled={saving || Boolean(removingId)}
+      style={buttonStyle}
+    >
+      Remove Schedule
+    </button>
+  )}
+</div>
               </div>
             ))}
           </div>

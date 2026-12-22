@@ -163,6 +163,7 @@ function getDueSchedules(db, now) {
     FROM bizzibuddi_backup_schedules
     WHERE enabled = 1
       AND status = 'active'
+      AND deleted_at IS NULL
       AND next_run_at IS NOT NULL
       AND next_run_at <= ?
     ORDER BY next_run_at ASC
@@ -202,6 +203,22 @@ function getOccurrence(schedule) {
 function claimExecution(db, schedule, occurrence, now) {
   return withTransaction(db, () => {
     const nowIso = isoNow(now);
+    const activeSchedule = db.prepare(`
+      SELECT id
+      FROM bizzibuddi_backup_schedules
+      WHERE id = ?
+        AND user_id = ?
+        AND enabled = 1
+        AND status = 'active'
+        AND deleted_at IS NULL
+    `).get(schedule.id, schedule.user_id);
+
+    if (!activeSchedule) {
+      return {
+        claimed: false,
+        reason: "schedule-no-longer-active",
+      };
+    }
 
     db.prepare(`
       INSERT OR IGNORE INTO bizzibuddi_backup_executions (

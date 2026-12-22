@@ -13,6 +13,7 @@ import {
   updateBackupSchedule,
   pauseBackupSchedule,
   resumeBackupSchedule,
+  removeBackupSchedule,
 } from "./bizzibuddi-backup-schedules.js";
 import {
   startBackupScheduler,
@@ -5553,6 +5554,39 @@ export async function handleBizziBuddiAuthRequest(
         ok: true,
         authenticated: true,
         schedule,
+      });
+      return true;
+    }
+
+    if (backupScheduleItem && request.method === "DELETE") {
+      const user = getSessionUser(request);
+
+      if (!user) {
+        sendJson(response, 401, {
+          ok: false,
+          authenticated: false,
+          error: "Authentication required.",
+        });
+        return true;
+      }
+
+      const removed = removeBackupSchedule(
+        getDatabase(),
+        user.id,
+        decodeURIComponent(backupScheduleItem[1])
+      );
+
+      if (!removed) {
+        sendJson(response, 404, {
+          ok: false,
+          error: "Backup schedule not found.",
+        });
+        return true;
+      }
+
+      sendJson(response, 200, {
+        ok: true,
+        authenticated: true,
       });
       return true;
     }

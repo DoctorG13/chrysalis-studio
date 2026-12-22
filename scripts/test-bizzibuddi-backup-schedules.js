@@ -1,4 +1,3 @@
-
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 
@@ -7,6 +6,7 @@ import {
   getBackupSchedule,
   listBackupSchedules,
   pauseBackupSchedule,
+  removeBackupSchedule,
   resumeBackupSchedule,
   updateBackupSchedule,
 } from "../server/bizzibuddi-backup-schedules.js";
@@ -52,6 +52,7 @@ function createTestSchema() {
       last_run_at TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
+      deleted_at TEXT,
       UNIQUE (id, user_id),
       CHECK (
         (schedule_type = 'once'
@@ -285,6 +286,111 @@ function testCompletedOnceOffCannotResume(once) {
   );
 }
 
+function testRemoveSchedulePreservesHistory() {
+  const schedule = createBackupSchedule(db, accountA, {
+    scheduleType: "daily",
+    timeOfDay: "12:00",
+  });
+
+  const now = new Date().toISOString();
+
+  db.prepare(`
+    INSERT INTO bizzibuddi_backup_executions (
+      id,
+      schedule_id,
+      user_id,
+      occurrence_key,
+      status,
+      attempt_count,
+      created_at,
+      updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    "execution-preserved",
+    schedule.id,
+    accountA,
+    "2026-12-21",
+    "succeeded",
+    1,
+    now,
+    now
+  );
+
+  // Another account must not be able to remove this schedule.
+  assert.equal(
+    removeBackupSchedule(db, accountB, schedule.id),
+    false
+  );
+
+  // The owning account can remove it.
+  assert.equal(
+    removeBackupSchedule(db, accountA, schedule.id),
+    true
+  );
+
+  // It must no longer appear in normal schedule queries.
+  assert.equal(
+    getBackupSchedule(db, accountA, schedule.id),
+    null
+  );
+
+  assert.equal(
+    listBackupSchedules(db, accountA).some(
+      (item) => item.id === schedule.id
+    ),
+    false
+  );
+
+  // The database record must remain, marked as deleted.
+  const storedSchedule = db.prepare(`
+    SELECT deleted_at, enabled, next_run_at
+    FROM bizzibuddi_backup_schedules
+    WHERE id = ? AND user_id = ?
+  `).get(schedule.id, accountA);
+
+  assert.ok(storedSchedule);
+  assert.ok(storedSchedule.deleted_at);
+  assert.equal(storedSchedule.enabled, 0);
+  assert.equal(storedSchedule.next_run_at, null);
+
+  // Existing execution history must remain intact.
+  const execution = db.prepare(`
+    SELECT id, schedule_id, user_id, status
+    FROM bizzibuddi_backup_executions
+    WHERE id = ?
+  `).get("execution-preserved");
+
+  assert.ok(execution);
+  assert.equal(execution.schedule_id, schedule.id);
+  assert.equal(execution.user_id, accountA);
+  assert.equal(execution.status, "succeeded");
+
+  // A second removal must not report success.
+  assert.equal(
+    removeBackupSchedule(db, accountA, schedule.id),
+    false
+  );
+
+  // Removed schedules cannot be edited, paused or resumed.
+  assert.equal(
+    updateBackupSchedule(db, accountA, schedule.id, {
+      scheduleType: "daily",
+      timeOfDay: "13:00",
+    }),
+    null
+  );
+
+  assert.equal(
+    pauseBackupSchedule(db, accountA, schedule.id),
+    null
+  );
+
+  assert.equal(
+    resumeBackupSchedule(db, accountA, schedule.id),
+    null
+  );
+}
+
 function testInvalidSchedules() {
   assert.throws(
     () => createBackupSchedule(db, accountA, {
@@ -359,6 +465,7 @@ try {
   testPauseAndResume(daily);
   testOverdueOnceOffCannotResume(once);
   testCompletedOnceOffCannotResume(once);
+  testRemoveSchedulePreservesHistory();
   testInvalidSchedules();
 
   console.log("BizziBuddi backup schedule database tests passed.");
