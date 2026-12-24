@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import ChrysalisActionButton from "./ChrysalisActionButton";
+import { getAppointmentStatusColour } from "../../utils/statusColourSettings";
 
 const DAY_NAMES = [
   "Mon",
@@ -676,16 +677,12 @@ export default function CalendarWeekView({
                           record?.id
                         );
 
-                    const appointmentStatus = String(item.appointment?.status || "Scheduled").trim().toLowerCase();
                     const background =
                       item.type === "appointment"
-                        ? ["confirmed", "booked"].includes(appointmentStatus)
-                          ? appointmentColours.confirmed || "#166534"
-                          : appointmentStatus === "completed"
-                            ? appointmentColours.completed || "#6B7280"
-                            : appointmentStatus === "cancelled"
-                              ? appointmentColours.cancelled || "#9CA3AF"
-                              : appointmentColours.appointment || "#1976D2"
+                        ? getAppointmentStatusColour(
+                            item.appointment?.status,
+                            appointmentColours
+                          )
                         : item.type === "fitting"
                           ? appointmentColours.fitting || "#8B1E3F"
                           : "#8B1E3F";
@@ -735,19 +732,22 @@ export default function CalendarWeekView({
                           );
                         }}
                         style={{
-                          ...eventStyle,
-                          top,
-                          height,
-                          background,
-                          opacity:
-                            isDragging
-                              ? 0.5
-                              : 1,
-                          cursor:
-                            isDraggable
-                              ? "grab"
-                              : "pointer",
-                        }}
+  ...eventStyle,
+  top,
+  height,
+  background,
+  opacity: isDragging ? 0.5 : 1,
+  cursor: isDraggable ? "grab" : "pointer",
+  ...(item.type === "appointment"
+  ? {
+      border: "2px solid rgba(255,255,255,0.9)",
+      borderLeft: "3px solid #FFFFFF",
+      fontWeight: 800,
+      boxShadow: "0 2px 7px rgba(0,0,0,0.22)",
+    }
+  : {}),
+  zIndex: 2,
+}}
                         title={`${item.label} • ${item.subLabel}`}
                       >
                         <strong

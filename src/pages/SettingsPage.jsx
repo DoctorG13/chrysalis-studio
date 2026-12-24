@@ -52,7 +52,17 @@ const DEFAULT_SETTINGS = {
       appointment: "#1976D2",
       confirmed: "#166534",
       completed: "#6B7280",
+
+      newJob: "#1976D2",
+      workInProgress: "#D97706",
+      fittingStatus: "#7C3AED",
+      pickUp: "#0F766E",
+      delivery: "#4F46E5",
+      tasks: "#64748B",
+
       cancelled: "#9CA3AF",
+
+      // Separate colour for client fitting events.
       fitting: "#8B1E3F",
     },
   },
@@ -1729,11 +1739,14 @@ async function prepareLogoForStorage(file) {
                 Appointment statuses and fittings have their own colours, separate from job workflow statuses.
               </p>
               {[
-                ["appointment", "Scheduled appointments", "Colour for appointments that are not yet confirmed, completed or cancelled."],
-                ["confirmed", "Confirmed appointments", "Colour for confirmed appointments."],
-                ["completed", "Completed appointments", "Colour for completed appointments."],
-                ["cancelled", "Cancelled appointments", "Colour for cancelled appointments."],
-                ["fitting", "Fittings", "Colour for fitting events."],
+                ["newJob", "New Job", "Colour for new job appointments."],
+                ["workInProgress", "Work in Progress", "Colour for appointments where work is underway."],
+                ["fittingStatus", "Fitting (appointment)", "Colour for fitting-status appointments."],
+                ["pickUp", "Pick Up", "Colour for pick-up appointments."],
+                ["delivery", "Delivery", "Colour for delivery appointments."],
+                ["tasks", "Tasks", "Colour for task appointments."],
+                ["cancelled", "Cancelled", "Colour for cancelled appointments."],
+                ["fitting", "Client fitting events", "Colour for separate client fitting events."],
               ].map(([key, label, description]) => (
                 <ColourField
                   key={key}

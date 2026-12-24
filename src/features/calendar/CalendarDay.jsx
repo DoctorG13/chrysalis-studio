@@ -1,4 +1,8 @@
 import { useState } from "react";
+import {
+  getAppointmentStatusColour,
+  getAppointmentStatusColourKey,
+} from "../../utils/statusColourSettings";
 
 function formatDate(date) {
   const year = date.getFullYear();
@@ -20,50 +24,31 @@ function getEventTitle(event) {
   return event.label || "Event";
 }
 
-function getAppointmentStatus(event) {
-  return String(event.appointment?.status || "Scheduled").trim().toLowerCase();
-}
-
 function getAppointmentVisual(event) {
-  const status = getAppointmentStatus(event);
+  const status = String(event.appointment?.status || "New Job").trim();
   const colours = event.calendarColours || {};
 
-  if (status === "confirmed" || status === "booked") {
-    return {
-      background: colours.confirmed || "#166534",
-      border: "1px solid #14532D",
-      label: "Confirmed",
-      textDecoration: "none",
-      opacity: 1,
-    };
-  }
-
-  if (status === "completed") {
-    return {
-      background: colours.completed || "#6B7280",
-      border: "1px solid #4B5563",
-      label: "Completed",
-      textDecoration: "line-through",
-      opacity: 0.72,
-    };
-  }
-
-  if (status === "cancelled") {
-    return {
-      background: colours.cancelled || "#9CA3AF",
-      border: "1px solid #6B7280",
-      label: "Cancelled",
-      textDecoration: "line-through",
-      opacity: 0.52,
-    };
-  }
+  const key = getAppointmentStatusColourKey(status);
+  const cancelled = key === "cancelled";
+  const completed = key === "completed";
 
   return {
-    background: colours.appointment || "#1976D2",
-    border: "1px solid #1565C0",
-    label: "Scheduled",
-    textDecoration: "none",
-    opacity: 1,
+    background: getAppointmentStatusColour(status, colours),
+    border: cancelled
+      ? "1px solid #6B7280"
+      : completed
+        ? "1px solid #4B5563"
+        : "1px solid rgba(0,0,0,0.16)",
+    label:
+  key === "confirmed"
+    ? "Confirmed"
+    : key === "completed"
+      ? "Completed"
+      : key === "cancelled"
+        ? "Cancelled"
+        : status,
+    textDecoration: cancelled || completed ? "line-through" : "none",
+    opacity: cancelled ? 0.52 : completed ? 0.72 : 1,
   };
 }
 
@@ -208,31 +193,39 @@ export default function CalendarDay({
           const eventBackground = appointmentVisual?.background || calendarEvent.colour || "#687178";
 
           return (
-            <div
-              key={calendarEvent.id || index}
-              draggable={isDraggable}
-              onDragStart={(dragEvent) => handleDragStart(dragEvent, calendarEvent)}
-              onDragEnd={handleDragEnd}
-              onClick={(clickEvent) => handleEventClick(calendarEvent, clickEvent)}
-              title={calendarEvent.type === "appointment" ? `${clientName || "No client"} • ${eventTitle} • ${appointmentVisual.label}` : clientName ? `${clientName} • ${eventTitle}` : eventTitle}
-              style={{
-                position: "relative",
-                background: eventBackground,
-                color: "#FFFFFF",
-                borderRadius: 5,
-                padding: "5px 6px",
-                fontSize: 10,
-                fontWeight: 700,
-                width: "100%",
-                boxSizing: "border-box",
-                cursor: isDraggable ? "grab" : "pointer",
-                userSelect: "none",
-                overflow: "hidden",
-                opacity: isDragging ? 0.65 : appointmentVisual?.opacity ?? 1,
-                border: appointmentVisual?.border || "1px solid transparent",
-                textDecoration: appointmentVisual?.textDecoration || "none",
-              }}
-            >
+
+<div
+  key={calendarEvent.id || index}
+  draggable={isDraggable}
+  onDragStart={(dragEvent) => handleDragStart(dragEvent, calendarEvent)}
+  onDragEnd={handleDragEnd}
+  onClick={(clickEvent) => handleEventClick(calendarEvent, clickEvent)}
+  title={calendarEvent.type === "appointment" ? `${clientName || "No client"} • ${eventTitle} • ${appointmentVisual.label}` : clientName ? `${clientName} • ${eventTitle}` : eventTitle}
+  style={{
+    position: "relative",
+    background: eventBackground,
+    color: "#FFFFFF",
+    borderRadius: 5,
+    padding: "7px 7px 7px 9px",
+    fontSize: 11,
+    fontWeight: 800,
+    width: "100%",
+    boxSizing: "border-box",
+    cursor: isDraggable ? "grab" : "pointer",
+    userSelect: "none",
+    overflow: "hidden",
+    opacity: isDragging ? 0.65 : appointmentVisual?.opacity ?? 1,
+    ...(calendarEvent.type === "appointment"
+      ? {
+          border: "2px solid rgba(255,255,255,0.9)",
+          borderLeft: "3px solid #FFFFFF",
+          fontWeight: 800,
+          boxShadow: "0 2px 5px rgba(0,0,0,0.25)",
+        }
+      : {}),
+    textDecoration: appointmentVisual?.textDecoration || "none",
+  }}
+>
               <div style={{ overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis", lineHeight: "13px", paddingRight: calendarEvent.type === "appointment" ? 4 : 0 }}>
                 {clientName || "No client"}
               </div>
