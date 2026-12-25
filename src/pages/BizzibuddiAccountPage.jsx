@@ -13657,7 +13657,7 @@ async function confirmDeleteAppointment() {
         <div style={schedulingSummary}>
           <span style={schedulingSummaryContent}>
             <strong style={{ fontSize: 16, lineHeight: 1.25 }}>Advanced scheduling</strong>
-            <small style={{ color: MUTED, fontSize: 13, lineHeight: 1.4 }}>Duration, buffer time and appointment status are enabled.</small>
+            <small style={{ color: MUTED, fontSize: 13, lineHeight: 1.4 }}>Duration and buffer time are enabled with Professional scheduling.</small>
           </span>
           <span style={advancedBadge}>PROFESSIONAL</span>
         </div>
