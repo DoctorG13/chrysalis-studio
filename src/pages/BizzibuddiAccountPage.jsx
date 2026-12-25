@@ -3,10 +3,12 @@ import BizziBuddiLogo from "../components/common/BizziBuddiLogo";
 import BizziBuddiAccountBuddi from "../components/common/BizziBuddiAccountBuddi";
 import { bizzibuddiPlans, getBizzibuddiPlan, hasBizzibuddiFeature } from "../data/bizzibuddiPlans";
 import { buildBizziBuddiIntelligence } from "../utils/bizzibuddiIntelligence";
+import { SELECTABLE_APPOINTMENT_STATUSES, LEGACY_APPOINTMENT_STATUSES, isSelectableAppointmentStatus, normalizeAppointmentStatus } from "../../shared/appointmentStatuses.js";
 import BizziBuddiDemoWorkspace from "../components/bizzibuddi/BizziBuddiDemoWorkspace";
 import BackupManagementPanel from "../components/bizzibuddi/BackupManagementPanel";
 import {
   DEFAULT_APPOINTMENT_COLOURS,
+  getAppointmentStatusColour,
   loadStatusColourSettings,
   updateStatusColourSettings,
 } from "../utils/statusColourSettings";
@@ -4655,6 +4657,7 @@ function PlansPanel({ onSelectPlan }) {
 }
 
 function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusinessDetailsChanged, logoVersion, statusColourSettings, setStatusColourSettings, statusColoursLoading, statusColoursSaving, statusColoursMessage, statusColoursError, saveStatusColourSettings }) {
+  const [colourHexDrafts, setColourHexDrafts] = useState({});
   const [profile, setProfile] = useState(null);
   const [personalName, setPersonalName] = useState(account?.name || "");
   const [businessName, setBusinessName] = useState(account?.business || "");
@@ -5144,18 +5147,207 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
           </div>
         )}
 
-        <div id="account-profile-calendar-colours" style={{ scrollMarginTop: 24, marginTop: 16, padding: 14, border: "1px solid " + BORDER, borderRadius: 12, background: "rgba(255,255,255,.025)" }}>
-          <small style={smallText}>CALENDAR COLOURS</small>
-          <p style={{ ...copyStyle, fontSize: 13, marginTop: 7 }}>Choose colours for appointments by status and fitting appointments. These are separate from job production statuses.</p>
-          {statusColoursLoading ? <p style={smallText}>Loading colours…</p> : <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, marginTop: 12 }}>
-            {Object.entries(statusColourSettings.appointmentColours).map(([status, colour]) => <label key={status} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "8px 10px", border: "1px solid " + BORDER, borderRadius: 8, color: TEXT, fontSize: 12 }}><span>{({ appointment: "Scheduled appointment", confirmed: "Confirmed", completed: "Completed", cancelled: "Cancelled", fitting: "Fitting" })[status] || status}</span><input type="color" aria-label={`${status} appointment colour`} value={colour} onChange={(event) => setStatusColourSettings((current) => ({ ...current, appointmentColours: { ...current.appointmentColours, [status]: event.target.value } }))} style={{ width: 42, height: 30, padding: 2, border: "1px solid " + BORDER, borderRadius: 6, background: SURFACE, cursor: "pointer" }} /></label>)}
-          </div>}
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 14 }}>
-            <button type="button" onClick={saveStatusColourSettings} disabled={statusColoursLoading || statusColoursSaving} style={{ ...primaryButton, width: "auto", minHeight: 40, marginTop: 0, padding: "0 14px", fontSize: 13 }}>{statusColoursSaving ? "Saving…" : "Save status colours"}</button>
-            {statusColoursMessage && <span role="status" style={{ color: "#86efac", fontSize: 12 }}>{statusColoursMessage}</span>}
-            {statusColoursError && <span role="alert" style={{ color: "#fecaca", fontSize: 12 }}>{statusColoursError}</span>}
+        <div
+  id="account-profile-calendar-colours"
+  style={{
+    scrollMarginTop: 24,
+    marginTop: 16,
+    padding: 14,
+    border: "1px solid " + BORDER,
+    borderRadius: 12,
+    background: "rgba(255,255,255,.025)",
+  }}
+>
+  <small style={smallText}>CALENDAR COLOURS</small>
+
+  <p style={{ ...copyStyle, fontSize: 13, marginTop: 7 }}>
+    Choose colours for each appointment status and separate client fitting
+    events. These are separate from job production statuses.
+  </p>
+
+  {statusColoursLoading ? (
+    <p style={smallText}>Loading colours…</p>
+  ) : (
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+        gap: 10,
+        marginTop: 12,
+      }}
+    >
+      {[
+        ["newJob", "New Job"],
+        ["workInProgress", "Work in Progress"],
+        ["fittingStatus", "Fitting (appointment)"],
+        ["pickUp", "Pick Up"],
+        ["delivery", "Delivery"],
+        ["tasks", "Tasks"],
+        ["cancelled", "Cancelled"],
+        ["fitting", "Client fitting events"],
+      ].map(([key, label]) => {
+        const colour =
+          statusColourSettings.appointmentColours[key] ||
+          DEFAULT_APPOINTMENT_COLOURS[key];
+
+        const draft = colourHexDrafts[key] ?? colour;
+
+        return (
+          <div
+            key={key}
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 7,
+              padding: "9px 10px",
+              border: "1px solid " + BORDER,
+              borderRadius: 8,
+              color: TEXT,
+            }}
+          >
+            <span style={{ fontSize: 12, fontWeight: 600 }}>
+              {label}
+            </span>
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 9,
+              }}
+            >
+              <input
+                type="color"
+                aria-label={`${label} colour picker`}
+                value={colour}
+                onChange={(event) => {
+                  const next = event.target.value.toUpperCase();
+
+                  setStatusColourSettings((current) => ({
+                    ...current,
+                    appointmentColours: {
+                      ...current.appointmentColours,
+                      [key]: next,
+                    },
+                  }));
+
+                  setColourHexDrafts((current) => ({
+                    ...current,
+                    [key]: next,
+                  }));
+                }}
+                style={{
+                  width: 42,
+                  height: 32,
+                  padding: 2,
+                  border: "1px solid " + BORDER,
+                  borderRadius: 6,
+                  background: SURFACE,
+                  cursor: "pointer",
+                }}
+              />
+
+              <input
+                type="text"
+                aria-label={`${label} HEX colour`}
+                value={draft}
+                placeholder="#1976D2"
+                maxLength={7}
+                spellCheck={false}
+                onChange={(event) => {
+                  const next = event.target.value.trim().toUpperCase();
+
+                  if (next === "" || /^#?[0-9A-F]{0,6}$/.test(next)) {
+                    setColourHexDrafts((current) => ({
+                      ...current,
+                      [key]: next,
+                    }));
+
+                    const normalised = next.startsWith("#")
+                      ? next
+                      : `#${next}`;
+
+                    if (/^#[0-9A-F]{6}$/.test(normalised)) {
+                      setStatusColourSettings((current) => ({
+                        ...current,
+                        appointmentColours: {
+                          ...current.appointmentColours,
+                          [key]: normalised,
+                        },
+                      }));
+                    }
+                  }
+                }}
+                onBlur={() => {
+                  const currentDraft = colourHexDrafts[key] ?? colour;
+                  const normalised = currentDraft.startsWith("#")
+                    ? currentDraft
+                    : `#${currentDraft}`;
+
+                  setColourHexDrafts((current) => ({
+                    ...current,
+                    [key]: /^#[0-9A-F]{6}$/.test(normalised)
+                      ? normalised
+                      : colour,
+                  }));
+                }}
+                style={{
+                  minWidth: 0,
+                  width: "100%",
+                  padding: "7px 9px",
+                  border: "1px solid " + BORDER,
+                  borderRadius: 6,
+                  background: SURFACE,
+                  color: TEXT,
+                  fontSize: 12,
+                  fontFamily: "monospace",
+                }}
+              />
+            </div>
           </div>
-        </div>
+        );
+      })}
+    </div>
+  )}
+
+  <div
+  style={{
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+    flexWrap: "wrap",
+    marginTop: 14,
+  }}
+>
+  <button
+    type="button"
+    onClick={saveStatusColourSettings}
+    disabled={statusColoursLoading || statusColoursSaving}
+    style={{
+      ...primaryButton,
+      width: "auto",
+      minHeight: 40,
+      marginTop: 0,
+      padding: "0 14px",
+      fontSize: 13,
+    }}
+  >
+    {statusColoursSaving ? "Saving…" : "Save status colours"}
+  </button>
+
+  {statusColoursMessage && (
+    <span role="status" style={{ color: "#86efac", fontSize: 12 }}>
+      {statusColoursMessage}
+    </span>
+  )}
+
+  {statusColoursError && (
+    <span role="alert" style={{ color: "#fecaca", fontSize: 12 }}>
+      {statusColoursError}
+    </span>
+  )}
+</div>
+</div>
 
         <div id="account-profile-custom-fields" style={{ scrollMarginTop: 24, marginTop: 22, paddingTop: 18, borderTop: "1px solid " + BORDER }}>
           <small style={smallText}>CUSTOM FIELDS</small>
@@ -5188,9 +5380,6 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
 }
 
 function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdate, onLogoChange, onBusinessDetailsChanged, onMembership, onPlans, onLogout, logoVersion }) {
-  const DEFAULT_APPOINTMENT_COLOURS = {
-    appointment: "#1976D2", confirmed: "#166534", completed: "#6B7280", cancelled: "#9CA3AF", fitting: "#8B1E3F",
-  };
   const [statusColourSettings, setStatusColourSettings] = useState({
     appointmentColours: DEFAULT_APPOINTMENT_COLOURS,
   });
@@ -5817,6 +6006,37 @@ function DashboardPanel({
   appointments, invoices, automationEvents, productionRecords, productionTimeEntries = [], onGettingStartedBuddi, onDashboard,
 }) {
   const [dismissedNotifications, setDismissedNotifications] = useState([]);
+  const [dashboardAppointmentColours, setDashboardAppointmentColours] =
+  useState(DEFAULT_APPOINTMENT_COLOURS);
+
+useEffect(() => {
+  let active = true;
+
+  const applyColours = (settings) => {
+    if (active && settings?.appointmentColours) {
+      setDashboardAppointmentColours(settings.appointmentColours);
+    }
+  };
+
+  loadStatusColourSettings({ force: true }).then(applyColours);
+
+  const handleColoursUpdated = () => {
+    loadStatusColourSettings().then(applyColours);
+  };
+
+  window.addEventListener(
+    "chrysalis-status-colours-updated",
+    handleColoursUpdated
+  );
+
+  return () => {
+    active = false;
+    window.removeEventListener(
+      "chrysalis-status-colours-updated",
+      handleColoursUpdated
+    );
+  };
+}, []);
   const now = new Date();
   const localDateKey = (date) => {
     const year = date.getFullYear();
@@ -5943,6 +6163,18 @@ function DashboardPanel({
   });
 
   const priorityItems = intelligence.priorityItemsTop.map((item) => {
+    const relatedAppointment = item.appointmentId
+  ? appointments.find(
+      (appointment) => String(appointment.id) === String(item.appointmentId)
+    )
+  : null;
+
+const appointmentStatusColour = relatedAppointment
+  ? getAppointmentStatusColour(
+      relatedAppointment.status || "New Job",
+      dashboardAppointmentColours
+    )
+  : null;
     const relatedJob = item.jobId ? jobs.find((job) => job.id === item.jobId) : null;
     const relatedProductionRecord = item.jobId
       ? productionRecords.find((record) => record.jobId === item.jobId)
@@ -5967,7 +6199,9 @@ function DashboardPanel({
       : item.tone;
 
     return {
-      ...item,
+  ...item,
+  appointmentStatusColour,
+  appointmentStatusLabel: relatedAppointment?.status || null,
       ...(hasProductionDeadline ? {
         dateClassification,
         tone: dateTone,
@@ -6260,16 +6494,55 @@ function DashboardPanel({
                       : { color: MUTED, background: "rgba(255,255,255,.05)", borderColor: "rgba(255,255,255,.10)" };
 
               return (
-                <article key={item.key} style={{ ...attentionItem(item.tone), position: "relative", overflow: "hidden" }}>
+                <article
+  key={item.key}
+  style={{
+    ...attentionItem(item.tone),
+    position: "relative",
+    overflow: "hidden",
+    ...(item.appointmentStatusColour
+      ? {
+          borderLeft: `4px solid color-mix(in srgb, ${item.appointmentStatusColour} 45%, #17344A)`,
+          boxShadow: "0 2px 7px rgba(0,0,0,0.16)",
+        }
+      : {}),
+  }}
+>
                   <div style={{ ...attentionItemIcon, alignSelf: "flex-start" }}>{item.icon}</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
                       <small style={smallText}>{item.label}</small>
+                      {item.appointmentStatusColour && item.appointmentStatusLabel && (
+  <span
+  style={{
+    background: `color-mix(in srgb, ${item.appointmentStatusColour} 20%, #17344A)`,
+    color: "#DCEAF4",
+    border: `1px solid color-mix(in srgb, ${item.appointmentStatusColour} 45%, #17344A)`,
+    borderRadius: 999,
+    padding: "3px 8px",
+    fontSize: 9,
+    fontWeight: 800,
+    letterSpacing: ".04em",
+  }}
+>
+  {item.appointmentStatusLabel}
+</span>
+)}
                       <span style={{ ...urgencyStyle, border: "1px solid", borderRadius: 999, padding: "2px 6px", fontSize: 9, fontWeight: 900, letterSpacing: ".08em" }}>{urgencyLabel}</span>
                       <span style={{ color: MUTED, fontSize: 10, fontWeight: 700, marginLeft: "auto" }}>#{index + 1}</span>
                     </div>
                     <strong style={{ display: "block", marginTop: 5, fontSize: 16, lineHeight: 1.3 }}>{item.title}</strong>
-                    <span style={{ display: "block", marginTop: 4, color: MUTED, fontSize: 13, lineHeight: 1.45 }}>{item.detail}</span>
+                    <span
+  style={{
+    display: "block",
+    marginTop: 4,
+    color: item.appointmentStatusColour ? "rgba(255,255,255,0.9)" : MUTED,
+    fontSize: 13,
+    lineHeight: 1.45,
+  }}
+>
+  {item.detail}
+</span>
                   </div>
                   <button type="button" onClick={item.onClick} style={{ ...attentionAction, flexShrink: 0 }}>{item.action} →</button>
                 </article>
@@ -8600,7 +8873,7 @@ function exportBizziBuddiReportCsv(reportData) {
     ["Jobs", "Completed", reportData.jobs?.completed ?? 0],
     ["Calendar", "Total appointments", reportData.calendar?.total ?? 0],
     ["Calendar", "Upcoming", reportData.calendar?.upcoming ?? 0],
-    ["Calendar", "Booked / confirmed", reportData.calendar?.bookedConfirmed ?? 0],
+    ["Calendar", "Active appointments", reportData.calendar?.bookedConfirmed ?? 0],
     ["Calendar", "Cancelled", reportData.calendar?.cancelled ?? 0],
     ["Finance", "Total invoiced", reportData.finance?.totalInvoiced ?? 0],
     ["Finance", "Invoice payments", reportData.finance?.totalPaid ?? 0],
@@ -9432,7 +9705,7 @@ function ReportsPanel({ account, onPlans, onBack }) {
               <strong>{calendar.upcoming}</strong>
             </div>
             <div style={reportRow}>
-              <span>Booked / confirmed</span>
+              <span>Active appointments</span>
               <strong>{calendar.bookedConfirmed}</strong>
             </div>
             <div style={reportRow}>
@@ -13217,24 +13490,11 @@ function CalendarPanel({
   }, []);
 
   function getAppointmentColour(appointment) {
-    const status = String(appointment?.status || "Booked")
-      .trim()
-      .toLowerCase();
-
-    if (status === "booked" || status === "confirmed") {
-      return appointmentColours.confirmed;
-    }
-
-    if (status === "cancelled") {
-      return appointmentColours.cancelled;
-    }
-
-    if (status === "completed") {
-      return appointmentColours.completed;
-    }
-
-    return appointmentColours.appointment;
-  }
+  return getAppointmentStatusColour(
+    appointment?.status || "New Job",
+    appointmentColours
+  );
+}
 
   useEffect(() => {
     if (!initialAppointmentId) return;
@@ -13261,7 +13521,7 @@ function CalendarPanel({
     if (calendarFilter === "today" && appointment.date !== calendarTodayKey) return false;
     if (calendarFilter === "past" && !(appointment.date && appointment.date < calendarTodayKey)) return false;
     if (calendarFilter === "upcoming" && appointment.date && appointment.date < calendarTodayKey) return false;
-    if (calendarType !== "all" && String(appointment.status || "Booked") !== calendarType) return false;
+    if (calendarType !== "all" && String(appointment.status || "New Job") !== calendarType) return false;
     const query = calendarSearch.trim().toLowerCase();
     if (query) {
       const haystack = [appointment.title, appointment.personName, appointment.jobTitle, appointment.notes]
@@ -13272,7 +13532,18 @@ function CalendarPanel({
     return true;
   });
 
-  const appointmentTypes = ["all", "Booked", "Confirmed", "Pending", "Cancelled"];
+  const legacyAppointmentTypes = LEGACY_APPOINTMENT_STATUSES.filter((status) =>
+    appointments.some((appointment) => normalizeAppointmentStatus(appointment.status) === status)
+  );
+  const hasCancelledAppointments = appointments.some((appointment) =>
+    normalizeAppointmentStatus(appointment.status) === "Cancelled"
+  );
+  const appointmentTypes = [
+    "all",
+    ...SELECTABLE_APPOINTMENT_STATUSES,
+    ...legacyAppointmentTypes,
+    ...(hasCancelledAppointments ? ["Cancelled"] : []),
+  ];
   const calendarCounts = {
     today: appointments.filter((appointment) => appointment.date === calendarTodayKey).length,
     upcoming: appointments.filter((appointment) => !appointment.date || appointment.date >= calendarTodayKey).length,
@@ -13319,7 +13590,11 @@ function CalendarPanel({
         notes: String(form.get("notes") || "").trim(),
         duration: advancedScheduling ? Number(form.get("duration") || 60) : 60,
         buffer: advancedScheduling ? Number(form.get("buffer") || 0) : 0,
-        status: advancedScheduling ? String(form.get("status") || "Booked") : "Booked",
+        status: String(
+  form.get("status") ||
+  editingAppointment?.status ||
+  "New Job"
+),
       };
 
       if (editingAppointment) {
@@ -13382,7 +13657,7 @@ async function confirmDeleteAppointment() {
         <div style={schedulingSummary}>
           <span style={schedulingSummaryContent}>
             <strong style={{ fontSize: 16, lineHeight: 1.25 }}>Advanced scheduling</strong>
-            <small style={{ color: MUTED, fontSize: 13, lineHeight: 1.4 }}>Duration, buffer time and appointment status are enabled.</small>
+            <small style={{ color: MUTED, fontSize: 13, lineHeight: 1.4 }}>Duration and buffer time are enabled with Professional scheduling.</small>
           </span>
           <span style={advancedBadge}>PROFESSIONAL</span>
         </div>
@@ -13488,12 +13763,15 @@ async function confirmDeleteAppointment() {
                     <button type="button" onClick={() => setCalendarLegendOpen(false)} aria-label="Hide calendar colour legend" title="Hide legend" style={{ ...smallActionButton, padding: "3px 8px" }}>×</button>
                   </div>
                   {[
-                    ["Scheduled appointment", appointmentColours.appointment],
-                    ["Confirmed / booked", appointmentColours.confirmed],
-                    ["Completed", appointmentColours.completed],
-                    ["Cancelled", appointmentColours.cancelled],
-                    ["Fitting", appointmentColours.fitting],
-                  ].map(([label, colour]) => (
+  ["New Job", appointmentColours.newJob || "#1976D2"],
+  ["Work in Progress", appointmentColours.workInProgress || "#D97706"],
+  ["Fitting", appointmentColours.fittingStatus || "#7C3AED"],
+  ["Pick Up", appointmentColours.pickUp || "#0F766E"],
+  ["Delivery", appointmentColours.delivery || "#4F46E5"],
+  ["Tasks", appointmentColours.tasks || "#64748B"],
+  ["Cancelled", appointmentColours.cancelled || "#9CA3AF"],
+  ["Client fitting event", appointmentColours.fitting || "#8B1E3F"],
+].map(([label, colour]) => (
                     <div key={label} style={{ display: "flex", alignItems: "center", gap: 9, padding: "4px 0", fontSize: 11, color: MUTED }}>
                       <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, background: colour, flexShrink: 0 }} />
                       {label}
@@ -13573,15 +13851,18 @@ async function confirmDeleteAppointment() {
                               {items.slice(0, 3).map((appointment) => (
                                 <button key={appointment.id} type="button" onClick={() => { setSelectedAppointment(appointment); setShowForm(false); requestAnimationFrame(() => document.getElementById("calendar-appointments")?.scrollIntoView({ behavior: "smooth", block: "start" })); }} style={{
   width: "100%",
-  textAlign: "left",
-  border: `1px solid ${getAppointmentColour(appointment)}88`,
-  borderRadius: 6,
-  padding: "5px 6px",
-  background: `${getAppointmentColour(appointment)}22`,
-  color: TEXT,
-  cursor: "pointer",
-  fontSize: 10,
-  lineHeight: 1.25,
+boxSizing: "border-box",
+textAlign: "left",
+border: "2px solid rgba(255,255,255,0.9)",
+borderLeft: "3px solid #FFFFFF",
+borderRadius: 6,
+padding: "5px 6px",
+background: getAppointmentColour(appointment),
+color: "#FFFFFF",
+cursor: "pointer",
+fontSize: 10,
+fontWeight: 800,
+lineHeight: 1.25,
 }}>
                                   <strong style={{ display: "block", minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{appointment.time || "All day"}</strong>
                                   <span style={{ display: "block", minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{appointment.title || "Appointment"}</span>
@@ -13639,12 +13920,14 @@ async function confirmDeleteAppointment() {
   overflowWrap: "anywhere",
   wordBreak: "break-word",
   textAlign: "left",
-  border: `1px solid ${getAppointmentColour(appointment)}88`,
-  borderRadius: 8,
-  padding: 9,
-  background: `${getAppointmentColour(appointment)}22`,
-  color: TEXT,
-  cursor: "pointer",
+border: "2px solid rgba(255,255,255,0.9)",
+borderLeft: "3px solid #FFFFFF",
+borderRadius: 8,
+padding: 9,
+background: getAppointmentColour(appointment),
+color: "#FFFFFF",
+fontWeight: 800,
+cursor: "pointer",
 }}>
                                 <strong style={{ display: "block", fontSize: 12, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{appointment.time || "All day"}</strong>
                                 <span style={{ display: "block", minWidth: 0, marginTop: 3, fontSize: 12, whiteSpace: "normal", overflowWrap: "anywhere", wordBreak: "break-word" }}>{appointment.title || "Appointment"}</span>
@@ -13685,7 +13968,7 @@ async function confirmDeleteAppointment() {
                 <span style={{ ...smallText, display: "block", marginTop: 5 }}>
                   {(selectedAppointment.duration || 60) + " min"}
                   {selectedAppointment.buffer ? " · " + selectedAppointment.buffer + " min buffer" : ""}
-                  {" · " + (selectedAppointment.status || "Booked")}
+                  {" · " + (selectedAppointment.status || "New Job")}
                 </span>
               )}
             </div>
@@ -13791,45 +14074,50 @@ async function confirmDeleteAppointment() {
     </label>
 
     {advancedScheduling && (
-      <div style={advancedScheduleFields}>
-        <Field
-          name="duration"
-          label="Duration (minutes)"
-          type="number"
-          placeholder="60"
-          defaultValue={String(editingAppointment?.duration || 60)}
-        />
-        <Field
-          name="buffer"
-          label="Buffer after (minutes)"
-          type="number"
-          placeholder="0"
-          defaultValue={String(editingAppointment?.buffer || 0)}
-        />
-        <label style={fieldStyle}>
-          Status
-          <select
-            name="status"
-            defaultValue={editingAppointment?.status || "Booked"}
-            style={inputStyle}
-          >
-            <option>Booked</option>
-            <option>Confirmed</option>
-            <option>Pending</option>
-            <option>Cancelled</option>
-          </select>
-        </label>
-      </div>
-    )}
-
+  <div style={advancedScheduleFields}>
     <Field
-      name="notes"
-      label="Notes"
-      type="text"
-      placeholder="Optional notes"
-      defaultValue={editingAppointment?.notes || ""}
-      required={false}
+      name="duration"
+      label="Duration (minutes)"
+      type="number"
+      placeholder="60"
+      defaultValue={String(editingAppointment?.duration || 60)}
     />
+    <Field
+      name="buffer"
+      label="Buffer after (minutes)"
+      type="number"
+      placeholder="0"
+      defaultValue={String(editingAppointment?.buffer || 0)}
+    />
+  </div>
+)}
+
+<label style={fieldStyle}>
+  Status
+  <select
+    name="status"
+    defaultValue={editingAppointment?.status || "New Job"}
+    style={inputStyle}
+  >
+    {editingAppointment?.status && !isSelectableAppointmentStatus(editingAppointment.status) && (
+      <option value={editingAppointment.status} disabled>
+        {editingAppointment.status} (existing record)
+      </option>
+    )}
+    {SELECTABLE_APPOINTMENT_STATUSES.map((status) => (
+      <option key={status} value={status}>{status}</option>
+    ))}
+  </select>
+</label>
+
+<Field
+  name="notes"
+  label="Notes"
+  type="text"
+  placeholder="Optional notes"
+  defaultValue={editingAppointment?.notes || ""}
+  required={false}
+/>
 
     <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 20 }}>
       <button

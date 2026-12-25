@@ -86,6 +86,29 @@
 ### Fixed
 - Removed the redundant Calendar / Appointments quick-navigation panel and floating Ask Buddi launcher, preserving access through the approved workspace navigation.
 
+# Unreleased - Appointment status standardisation
+
+### Added
+- Added shared appointment status definitions used by the Chrysalis and BizziBuddi calendar systems.
+- Added the six agreed selectable statuses: New Job, Work In Progress, Fitting, Pick Up, Delivery and Tasks.
+- Added automated tests covering status order, normalisation, legacy status recognition and scheduling behaviour.
+
+### Improved
+- Standardised appointment status selection across both calendar systems.
+- Changed scheduling conflict checks so all non-cancelled appointments reserve their scheduled time.
+- Retained existing legacy appointment statuses when editing historical records without making them selectable for new appointments.
+- Kept Cancelled as a system-only status.
+- Updated the calendar report label to Active appointments.
+
+### Testing
+- Appointment status tests passed (8/8).
+- Production release checks passed.
+- Workflow contract tests passed.
+- Production build passed.
+- No database migration or existing appointment data rewrite performed.
+
+---
+
 ### Added
 - Added business-level configurable colours for calendar appointments and fittings.
 - Added a collapsible calendar colour key with a saved visibility preference.

@@ -6,6 +6,8 @@ import {
   parseJobDate,
 } from "../../constants/jobWorkflow";
 
+import { getAppointmentStatusColour } from "../../utils/statusColourSettings";
+
 function parseCalendarDate(value) {
   if (!value) return null;
   if (typeof value === "string" && /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(value)) {
@@ -123,7 +125,14 @@ function collectOutstandingPayments(jobs, clients) {
     .sort((a, b) => b.outstanding - a.outstanding);
 }
 
-export default function TodayView({ clients = [], jobs = [], today = new Date(), onOpenClient, onOpenJob }) {
+export default function TodayView({
+  clients = [],
+  jobs = [],
+  today = new Date(),
+  appointmentColours = {},
+  onOpenClient,
+  onOpenJob,
+}) {
   const todayData = useMemo(() => {
     const appointments = collectAppointments(clients, today);
     const fittings = collectFittings(clients, today);
@@ -160,13 +169,61 @@ export default function TodayView({ clients = [], jobs = [], today = new Date(),
 
       <div style={panelGridStyle}>
         <TodayPanel title="Today's Schedule" icon="📅">
-          {todayData.appointments.length === 0 ? <EmptyState text="No appointments scheduled for today." /> : todayData.appointments.map((appointment) => (
-            <button key={appointment.id} type="button" onClick={() => onOpenClient?.(appointment.client)} style={itemButtonStyle}>
-              <div style={itemIconStyle}>👤</div>
-              <div style={flexItemStyle}><div style={itemTitleStyle}>{appointment.title || appointment.type || "Appointment"}</div><div style={itemMetaStyle}>{formatTime(appointment.time)}{appointment.clientName ? ` • ${appointment.clientName}` : ""}</div></div>
-              <span style={arrowStyle}>›</span>
-            </button>
-          ))}
+          {todayData.appointments.length === 0 ? (
+  <EmptyState text="No appointments scheduled for today." />
+) : (
+  todayData.appointments.map((appointment) => {
+    const status = appointment.status || "New Job";
+    const statusColour = getAppointmentStatusColour(
+  status,
+  appointmentColours
+);
+
+    return (
+      <button
+        key={appointment.id}
+        type="button"
+        onClick={() => onOpenClient?.(appointment.client)}
+        style={{
+  ...itemButtonStyle,
+  borderLeft: `3px solid ${statusColour}`,
+  background: statusColour,
+  color: "#FFFFFF",
+  boxShadow: "0 2px 6px rgba(0,0,0,0.18)",
+  padding: "12px 10px",
+}}
+      >
+        <div style={itemIconStyle}>👤</div>
+
+        <div style={flexItemStyle}>
+          <div style={itemTitleStyle}>
+            {appointment.title || appointment.type || "Appointment"}
+          </div>
+          <div style={itemMetaStyle}>
+            {formatTime(appointment.time)}
+            {appointment.clientName ? ` • ${appointment.clientName}` : ""}
+          </div>
+        </div>
+
+        <span
+          style={{
+            padding: "4px 8px",
+            borderRadius: 5,
+            background: "#FFFFFF",
+color: statusColour,
+            fontSize: 10,
+            fontWeight: 800,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {status}
+        </span>
+
+        <span style={arrowStyle}>›</span>
+      </button>
+    );
+  })
+)}
         </TodayPanel>
 
         <TodayPanel title="Today's Fittings" icon="👗">

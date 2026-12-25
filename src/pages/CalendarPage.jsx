@@ -6,7 +6,10 @@ import TodayView from "../features/calendar/TodayView";
 import ChrysalisActionButton from "../features/calendar/ChrysalisActionButton";
 import AppointmentEditor from "../features/calendar/AppointmentEditor";
 import { useChrysalis } from "../context/ChrysalisProvider";
-import { loadStatusColourSettings } from "../utils/statusColourSettings";
+import {
+  getAppointmentStatusColour,
+  loadStatusColourSettings,
+} from "../utils/statusColourSettings";
 import {
   buildCalendar,
   endOfMonth,
@@ -405,13 +408,10 @@ export default function CalendarPage({
             appointment,
             calendarColours: statusColourSettings.appointmentColours,
             icon: "📅",
-            colour: ["confirmed", "booked"].includes(String(appointment.status || "").trim().toLowerCase())
-              ? statusColourSettings.appointmentColours.confirmed || "#166534"
-              : String(appointment.status || "").trim().toLowerCase() === "completed"
-                ? statusColourSettings.appointmentColours.completed || "#6B7280"
-                : String(appointment.status || "").trim().toLowerCase() === "cancelled"
-                  ? statusColourSettings.appointmentColours.cancelled || "#9CA3AF"
-                  : statusColourSettings.appointmentColours.appointment || "#1976D2",
+            colour: getAppointmentStatusColour(
+              appointment.status,
+              statusColourSettings.appointmentColours
+            ),
             label:
               name || "Appointment",
             subLabel:
@@ -716,6 +716,7 @@ export default function CalendarPage({
           clients={clients}
           jobs={jobs}
           today={today}
+          appointmentColours={statusColourSettings.appointmentColours}
           onOpenClient={
             openClient
           }
@@ -1226,11 +1227,14 @@ export default function CalendarPage({
             <button type="button" onClick={() => setLegendOpen(false)} aria-label="Hide calendar colour key" style={{ border: 0, background: "transparent", color: "#687178", cursor: "pointer", fontSize: 16, lineHeight: 1 }}>×</button>
           </div>
           {[
-            ["Scheduled appointment", statusColourSettings.appointmentColours.appointment || "#1976D2"],
-            ["Confirmed appointment", statusColourSettings.appointmentColours.confirmed || "#166534"],
-            ["Completed appointment", statusColourSettings.appointmentColours.completed || "#6B7280"],
-            ["Cancelled appointment", statusColourSettings.appointmentColours.cancelled || "#9CA3AF"],
-            ["Fitting", statusColourSettings.appointmentColours.fitting || "#8B1E3F"],
+            ["New Job", statusColourSettings.appointmentColours.newJob || "#1976D2"],
+            ["Work in Progress", statusColourSettings.appointmentColours.workInProgress || "#D97706"],
+            ["Fitting (appointment)", statusColourSettings.appointmentColours.fittingStatus || "#7C3AED"],
+            ["Pick Up", statusColourSettings.appointmentColours.pickUp || "#0F766E"],
+            ["Delivery", statusColourSettings.appointmentColours.delivery || "#4F46E5"],
+            ["Tasks", statusColourSettings.appointmentColours.tasks || "#64748B"],
+            ["Cancelled", statusColourSettings.appointmentColours.cancelled || "#9CA3AF"],
+            ["Client fitting event", statusColourSettings.appointmentColours.fitting || "#8B1E3F"],
           ].map(([label, colour]) => (
             <div key={label} style={{ display: "flex", alignItems: "center", gap: 8, padding: "3px 0", color: "#4B555B" }}>
               <span style={{ width: 9, height: 9, flex: "0 0 9px", borderRadius: "50%", background: colour }} />
