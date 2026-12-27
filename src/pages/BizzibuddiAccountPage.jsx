@@ -13511,7 +13511,7 @@ function CalendarPanel({
     const updated = appointments.find((item) => String(item.id) === String(selectedAppointment.id));
     setSelectedAppointment(updated || null);
   }, [appointments]);
-  const calendarTodayKey = new Date().toISOString().slice(0, 10);
+  const calendarTodayKey = calendarDateKey(new Date());
   const sortedAppointments = [...appointments].sort((a, b) => {
     const aKey = String(a.date || "") + "T" + String(a.time || "00:00");
     const bKey = String(b.date || "") + "T" + String(b.time || "00:00");
@@ -13790,7 +13790,6 @@ async function confirmDeleteAppointment() {
             </div>
           </div>
 
-          {true && (
             <>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "10px 14px", borderBottom: "1px solid " + BORDER }}>
                 <button
@@ -13957,7 +13956,6 @@ cursor: "pointer",
                 );
               })()}
             </>
-          )}
         </div>
 
         {selectedAppointment ? (

@@ -5,6 +5,7 @@
 - Reordered calendar filters to All, Today, Upcoming and Past.
 - Improved filter button contrast and active-state visibility.
 - Softened the appearance of past appointments in month, week and day views while keeping them selectable.
+- Used the browser's local date when identifying past appointments.
 - Removed the unused Agenda view option, retaining Month, Week and Day.
 
 ### Testing
