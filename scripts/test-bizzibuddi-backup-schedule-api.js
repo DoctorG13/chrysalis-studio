@@ -401,6 +401,57 @@ try {
   assert.equal(listAfterRemoval.status, 200);
   assert.equal(listAfterRemoval.body.schedules.length, 0);
 
+  // Once-Off schedules retain their selected date, time, and timezone.
+  const onceOff = await callApi(
+    handleBizziBuddiAuthRequest,
+    "POST",
+    basePath,
+    tokenA,
+    {
+      scheduleType: "once",
+      scheduledAt: "2099-06-15T09:30",
+      timezone: "Australia/Brisbane",
+    }
+  );
+
+  assert.equal(onceOff.status, 201);
+  assert.equal(onceOff.body.schedule.scheduleType, "once");
+  assert.equal(onceOff.body.schedule.scheduledAt, "2099-06-15T09:30");
+  assert.equal(onceOff.body.schedule.timeOfDay, "09:30");
+  assert.equal(onceOff.body.schedule.timezone, "Australia/Brisbane");
+  assert.equal(onceOff.body.schedule.nextRunAt, "2099-06-14T23:30:00.000Z");
+
+  const onceOffId = onceOff.body.schedule.id;
+  assert.ok(onceOffId);
+
+  // Updating a Once-Off schedule must preserve the new date and timezone.
+  const updatedOnceOff = await callApi(
+    handleBizziBuddiAuthRequest,
+    "PUT",
+    `${basePath}/${onceOffId}`,
+    tokenA,
+    {
+      scheduleType: "once",
+      scheduledAt: "2099-06-16T10:45",
+      timezone: "Pacific/Auckland",
+    }
+  );
+
+  assert.equal(updatedOnceOff.status, 200);
+  assert.equal(updatedOnceOff.body.schedule.scheduleType, "once");
+  assert.equal(updatedOnceOff.body.schedule.scheduledAt, "2099-06-16T10:45");
+  assert.equal(updatedOnceOff.body.schedule.timeOfDay, "10:45");
+  assert.equal(updatedOnceOff.body.schedule.timezone, "Pacific/Auckland");
+  assert.equal(updatedOnceOff.body.schedule.nextRunAt, "2099-06-15T22:45:00.000Z");
+
+  const removedOnceOff = await callApi(
+    handleBizziBuddiAuthRequest,
+    "DELETE",
+    `${basePath}/${onceOffId}`,
+    tokenA
+  );
+
+  assert.equal(removedOnceOff.status, 200);
   verificationDb.close();
 
   // Invalid schedule data must be rejected.

@@ -116,6 +116,7 @@ export default function BackupManagementPanel() {
   const [removingId, setRemovingId] = useState("");
 
   const [scheduleType, setScheduleType] = useState("daily");
+  const [scheduledAt, setScheduledAt] = useState("");
   const [timeOfDay, setTimeOfDay] = useState("02:00");
   const [weekday, setWeekday] = useState("1");
   const [dayOfMonth, setDayOfMonth] = useState("1");
@@ -177,6 +178,7 @@ export default function BackupManagementPanel() {
   function beginEdit(schedule) {
     setEditingId(schedule.id);
     setScheduleType(schedule.scheduleType);
+    setScheduledAt(schedule.scheduledAt || "");
     setTimeOfDay(schedule.timeOfDay || "02:00");
     setWeekday(String(schedule.weekday ?? 1));
     setDayOfMonth(String(schedule.dayOfMonth ?? 1));
@@ -197,7 +199,9 @@ export default function BackupManagementPanel() {
 
     const payload = {
       scheduleType,
-      timeOfDay,
+      ...(scheduleType === "once"
+        ? { scheduledAt }
+        : { timeOfDay }),
       timezone,
       retentionDays: Number(retentionDays),
       minimumRestorePoints: Number(minimumRestorePoints),
@@ -440,6 +444,7 @@ export default function BackupManagementPanel() {
             <option value="daily">Daily</option>
             <option value="weekly">Weekly</option>
             <option value="monthly">Monthly</option>
+            <option value="once">Once-Off</option>
           </select>
         </label>
 
@@ -490,22 +495,41 @@ export default function BackupManagementPanel() {
           </label>
         )}
 
-        <label style={{ color: MUTED, fontSize: 12 }}>
-          Backup time
-          <input
-            type="time"
-            value={timeOfDay}
-            onChange={(event) =>
-              setTimeOfDay(event.target.value)
-            }
-            required
-            style={{
-              ...fieldStyle,
-              display: "block",
-              marginTop: 6,
-            }}
-          />
-        </label>
+        {scheduleType === "once" ? (
+          <label style={{ color: MUTED, fontSize: 12 }}>
+            Backup date and time
+            <input
+              type="datetime-local"
+              value={scheduledAt}
+              onChange={(event) =>
+                setScheduledAt(event.target.value)
+              }
+              required
+              style={{
+                ...fieldStyle,
+                display: "block",
+                marginTop: 6,
+              }}
+            />
+          </label>
+        ) : (
+          <label style={{ color: MUTED, fontSize: 12 }}>
+            Backup time
+            <input
+              type="time"
+              value={timeOfDay}
+              onChange={(event) =>
+                setTimeOfDay(event.target.value)
+              }
+              required
+              style={{
+                ...fieldStyle,
+                display: "block",
+                marginTop: 6,
+              }}
+            />
+          </label>
+        )}
 
         <label style={{ color: MUTED, fontSize: 12 }}>
           Timezone
