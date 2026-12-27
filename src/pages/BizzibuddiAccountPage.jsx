@@ -13427,7 +13427,7 @@ function CalendarPanel({
   const [editingAppointment, setEditingAppointment] = useState(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [calendarFilter, setCalendarFilter] = useState("upcoming");
+  const [calendarFilter, setCalendarFilter] = useState("all");
   const [showCalendarSearch, setShowCalendarSearch] = useState(false);
   const [calendarSearch, setCalendarSearch] = useState("");
   const [calendarType, setCalendarType] = useState("all");
@@ -13676,17 +13676,25 @@ async function confirmDeleteAppointment() {
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
               {[
-                ["upcoming", "Upcoming", calendarCounts.upcoming],
-                ["today", "Today", calendarCounts.today],
-                ["past", "Past", calendarCounts.past],
                 ["all", "All", appointments.length],
+                ["today", "Today", calendarCounts.today],
+                ["upcoming", "Upcoming", calendarCounts.upcoming],
+                ["past", "Past", calendarCounts.past],
               ].map(([value, label, count]) => (
 
                 <button
                   key={value}
                   type="button"
                   onClick={() => setCalendarFilter(value)}
-                  style={calendarFilter === value ? smallActionButton : { ...smallActionButton, borderColor: BORDER, color: MUTED }}
+                  style={{
+                    ...smallActionButton,
+                    borderRadius: 8,
+                    border: calendarFilter === value ? "2px solid " + CYAN : "1px solid " + BORDER,
+                    background: calendarFilter === value ? "rgba(0,180,219,.20)" : "rgba(255,255,255,.055)",
+                    color: calendarFilter === value ? TEXT : MUTED,
+                    fontWeight: calendarFilter === value ? 800 : 650,
+                    boxShadow: calendarFilter === value ? "0 0 0 1px rgba(0,180,219,.12)" : "none",
+                  }}
                 >
                   {label} · {count}
                 </button>
@@ -13721,7 +13729,7 @@ async function confirmDeleteAppointment() {
               <span style={{ ...smallText, display: "block", marginTop: 3 }}>Visual scheduling calendar</span>
             </div>
             <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              {["month", "week", "day", "agenda"].map((view) => (
+              {["month", "week", "day"].map((view) => (
                 <button
                   key={view}
                   type="button"
@@ -13782,7 +13790,7 @@ async function confirmDeleteAppointment() {
             </div>
           </div>
 
-          {calendarView !== "agenda" && (
+          {true && (
             <>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "10px 14px", borderBottom: "1px solid " + BORDER }}>
                 <button
@@ -13858,6 +13866,8 @@ borderLeft: "3px solid #FFFFFF",
 borderRadius: 6,
 padding: "5px 6px",
 background: getAppointmentColour(appointment),
+opacity: appointment.date && appointment.date < calendarTodayKey ? 0.68 : 1,
+filter: appointment.date && appointment.date < calendarTodayKey ? "saturate(0.72)" : "none",
 color: "#FFFFFF",
 cursor: "pointer",
 fontSize: 10,
@@ -13925,6 +13935,8 @@ borderLeft: "3px solid #FFFFFF",
 borderRadius: 8,
 padding: 9,
 background: getAppointmentColour(appointment),
+opacity: appointment.date && appointment.date < calendarTodayKey ? 0.68 : 1,
+filter: appointment.date && appointment.date < calendarTodayKey ? "saturate(0.72)" : "none",
 color: "#FFFFFF",
 fontWeight: 800,
 cursor: "pointer",

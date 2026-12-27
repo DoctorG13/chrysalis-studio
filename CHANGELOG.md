@@ -1,3 +1,16 @@
+# Unreleased - Calendar filter and visual improvements
+
+### Changed
+- Changed the calendar's default filter from Upcoming to All so past and future appointments are visible on opening.
+- Reordered calendar filters to All, Today, Upcoming and Past.
+- Improved filter button contrast and active-state visibility.
+- Softened the appearance of past appointments in month, week and day views while keeping them selectable.
+- Removed the unused Agenda view option, retaining Month, Week and Day.
+
+### Testing
+- Production build passed.
+- Appointment status tests passed (8/8).
+- Git diff whitespace checks passed.
 # Unreleased - Calendar appointment authentication
 
 ### Fixed
