@@ -1,4 +1,4 @@
-# Unreleased - Once-Off automated backup schedules
+# Unreleased
 
 ### Fixed
 - Restored the Once-Off option when creating and editing automated backup schedules.
@@ -11,7 +11,7 @@
 - Backup schedule API tests passed, including Once-Off creation, editing and removal.
 - Backup scheduler tests passed.
 - Production build passed.
-# Unreleased - Calendar filter and visual improvements
+## Calendar filter and visual improvements
 
 ### Changed
 - Changed the calendar's default filter from Upcoming to All so past and future appointments are visible on opening.
@@ -25,7 +25,7 @@
 - Production build passed.
 - Appointment status tests passed (8/8).
 - Git diff whitespace checks passed.
-# Unreleased - Calendar appointment authentication
+## Calendar appointment authentication
 
 ### Fixed
 - Updated the production gateway to accept BizziBuddi session authentication for the appointments API.
