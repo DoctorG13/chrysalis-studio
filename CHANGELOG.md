@@ -11,6 +11,7 @@
 - Backup schedule API tests passed, including Once-Off creation, editing and removal.
 - Backup scheduler tests passed.
 - Production build passed.
+
 ## Calendar filter and visual improvements
 
 ### Changed
