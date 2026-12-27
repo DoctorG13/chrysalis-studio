@@ -1,3 +1,16 @@
+# Unreleased - Once-Off automated backup schedules
+
+### Fixed
+- Restored the Once-Off option when creating and editing automated backup schedules.
+- Added a date and time picker for Once-Off backups, using the selected schedule timezone.
+- Ensured Once-Off schedules submit their selected date and time without changing recurring schedule behaviour.
+
+### Testing
+- Backup schedule validation tests passed.
+- Backup schedule database tests passed.
+- Backup schedule API tests passed, including Once-Off creation, editing and removal.
+- Backup scheduler tests passed.
+- Production build passed.
 # Unreleased - Calendar filter and visual improvements
 
 ### Changed
