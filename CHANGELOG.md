@@ -1,3 +1,14 @@
+# Unreleased - Calendar appointment authentication
+
+### Fixed
+- Updated the production gateway to accept BizziBuddi session authentication for the appointments API.
+- Preserved existing backup authentication and route protections.
+
+### Testing
+- Production build passed.
+- Appointment status tests passed (8/8).
+- Authenticated HTTP request to /api/appointments returned HTTP 200 using a valid BizziBuddi session.
+
 
 ### BizziBuddi Automated Backup Management - Form Settings Fix
 

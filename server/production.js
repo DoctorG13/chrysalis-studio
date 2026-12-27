@@ -558,7 +558,11 @@ function createGateway() {
       ((request.method === "PUT" || request.method === "DELETE") &&
         url.pathname.startsWith("/api/database/backups/"));
 
-    if (isBackupRequest) {
+    const isAppointmentRequest =
+      url.pathname === "/api/appointments" ||
+      url.pathname.startsWith("/api/appointments/");
+
+    if (isBackupRequest || isAppointmentRequest) {
       const bizziBuddiUser = getSessionUser(request);
 
       if (!bizziBuddiUser) {
