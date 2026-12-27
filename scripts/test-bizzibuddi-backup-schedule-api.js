@@ -419,7 +419,7 @@ try {
   assert.equal(onceOff.body.schedule.scheduledAt, "2099-06-15T09:30");
   assert.equal(onceOff.body.schedule.timeOfDay, "09:30");
   assert.equal(onceOff.body.schedule.timezone, "Australia/Brisbane");
-  assert.ok(onceOff.body.schedule.nextRunAt);
+  assert.equal(onceOff.body.schedule.nextRunAt, "2099-06-14T23:30:00.000Z");
 
   const onceOffId = onceOff.body.schedule.id;
   assert.ok(onceOffId);
@@ -442,7 +442,7 @@ try {
   assert.equal(updatedOnceOff.body.schedule.scheduledAt, "2099-06-16T10:45");
   assert.equal(updatedOnceOff.body.schedule.timeOfDay, "10:45");
   assert.equal(updatedOnceOff.body.schedule.timezone, "Pacific/Auckland");
-  assert.ok(updatedOnceOff.body.schedule.nextRunAt);
+  assert.equal(updatedOnceOff.body.schedule.nextRunAt, "2099-06-15T22:45:00.000Z");
 
   const removedOnceOff = await callApi(
     handleBizziBuddiAuthRequest,
