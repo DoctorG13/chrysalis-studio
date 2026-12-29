@@ -19,6 +19,7 @@ import {
   createGoogleCloudBackupUploader,
   createGoogleCloudBackupDownloader,
   createGoogleCloudBackupDeleter,
+  createGoogleCloudBackupLister,
 } from "../server/bizzibuddi-cloud-backups.js";
 
 const key = randomBytes(32);
@@ -822,6 +823,121 @@ function testMissingCloudConfigurationRejected() {
   console.log("PASS: missing cloud configuration rejected");
 }
 
+
+async function testAccountScopedCloudBackupListing() {
+  const accountA = "account_123";
+  const accountB = "account_456";
+
+  const validMetadata = (id) => ({
+    size: 4096,
+    contentType: "application/octet-stream",
+    metadata: {
+      format: "BBBACKUPENC1",
+      version: "1",
+      backupId: id,
+      plaintextSha256: "a".repeat(64),
+      encryptedSha256: "b".repeat(64),
+    },
+  });
+
+  const olderId = backupId;
+  const newerId =
+    "bizzibuddi-2026-12-20T02-00-00-000Z-12345678-abcd-1234-abcd-123456789012.bbbackup.gz";
+
+  const objects = [
+    {
+      name: `accounts/${accountA}/${olderId}.enc`,
+      metadata: {
+        ...validMetadata(olderId),
+        timeCreated: "2026-12-19T02:00:00.000Z",
+      },
+    },
+    {
+      name: `accounts/${accountA}/${newerId}.enc`,
+      metadata: {
+        ...validMetadata(newerId),
+        timeCreated: "2026-12-20T02:00:00.000Z",
+      },
+    },
+    {
+      name: `accounts/${accountA}/invalid-name.enc`,
+      metadata: validMetadata("invalid-name"),
+    },
+    {
+      name: `accounts/${accountA}/nested/${olderId}.enc`,
+      metadata: validMetadata(olderId),
+    },
+    {
+      name: `accounts/${accountB}/${olderId}.enc`,
+      metadata: {
+        ...validMetadata(olderId),
+        timeCreated: "2026-12-21T02:00:00.000Z",
+      },
+    },
+  ];
+
+  let requestedPrefix = "";
+  let metadataReads = 0;
+
+  const storageClient = {
+    bucket(bucketName) {
+      assert.equal(bucketName, "test-backup-bucket");
+
+      return {
+        async getFiles({ prefix }) {
+          requestedPrefix = prefix;
+
+          // Include an out-of-prefix result intentionally. The lister
+          // must independently enforce the account boundary.
+          return [objects.map((object) => ({
+            name: object.name,
+            async getMetadata() {
+              metadataReads += 1;
+              return [object.metadata];
+            },
+          }))];
+        },
+      };
+    },
+  };
+
+  const lister = createGoogleCloudBackupLister({
+    env: {
+      GCS_BUCKET: "test-backup-bucket",
+    },
+    storageClient,
+  });
+
+  const backups = await lister(accountA);
+
+  assert.equal(requestedPrefix, `accounts/${accountA}/`);
+  assert.equal(backups.length, 2);
+  assert.equal(backups[0].id, newerId);
+  assert.equal(backups[1].id, olderId);
+
+  assert.equal(backups[0].metadataValid, true);
+  assert.equal(backups[1].metadataValid, true);
+
+  assert.equal(backups[0].encryptedSize, 4096);
+  assert.equal(
+    backups[0].createdAt,
+    "2026-12-20T02:00:00.000Z"
+  );
+
+  assert.equal(
+    backups.some((item) => item.id.includes(accountB)),
+    false
+  );
+
+  assert.equal(metadataReads, 2);
+
+  await assert.rejects(
+    () => lister("../account_123"),
+    /Invalid account identifier/
+  );
+
+  console.log("PASS: account-scoped cloud backup listing and ordering");
+}
 async function run() {
   testEncryptionRoundTrip();
   testEncryptionUsesDifferentIv();
@@ -835,6 +951,7 @@ async function run() {
   await testCloudDeletionAlreadyMissing();
   await testCloudDeletionRejectsInvalidIdentifiers();
   await testVerifiedCloudDownload();
+  await testAccountScopedCloudBackupListing();
   await testCorruptCloudDownloadRejected();
   await testCloudDownloadWrongKeyRejected();
   await testCorruptCloudUploadRejected();

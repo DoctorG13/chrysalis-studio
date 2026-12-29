@@ -1,5 +1,17 @@
 # Unreleased
 
+### Added
+- Added an account-scoped Cloud Backups section to Backup Management.
+- Displayed cloud backup creation dates, encrypted file sizes and metadata verification status.
+- Added non-destructive backup validation with progress and clear validation results.
+- Added a refresh action for the cloud backup list.
+
+### Testing
+- Cloud backup encryption, download, verification and account-scoped listing tests passed (21 checks).
+- Cloud backup API tests passed, including authentication and account isolation.
+- Production build passed.
+- Git diff whitespace checks passed.
+
 ### Fixed
 - Restored the Once-Off option when creating and editing automated backup schedules.
 - Added a date and time picker for Once-Off backups, using the selected schedule timezone.

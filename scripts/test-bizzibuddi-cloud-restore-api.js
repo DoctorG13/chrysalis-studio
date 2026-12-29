@@ -385,6 +385,80 @@ try {
 
   const { handleBizziBuddiAuthRequest } = authModule;
   const restorePath = `${basePath}/${encodeURIComponent(backup.id)}/restore`;
+  // Cloud backup listing must be authenticated and scoped to the session user.
+  let unauthenticatedListerCalled = false;
+
+  const listingUnauthenticated = await callApi(
+    handleBizziBuddiAuthRequest,
+    "GET",
+    basePath,
+    null,
+    {
+      createGoogleCloudBackupLister: () => {
+        unauthenticatedListerCalled = true;
+        throw new Error("Lister must not be called.");
+      },
+    }
+  );
+
+  assert.equal(listingUnauthenticated.status, 401);
+  assert.equal(listingUnauthenticated.body.ok, false);
+  assert.equal(unauthenticatedListerCalled, false);
+
+  const listingAccountCalls = [];
+
+  const listingFactory = () => async (userId) => {
+    listingAccountCalls.push(userId);
+
+    if (userId === accountA) {
+      return [{ id: "backup-account-a" }];
+    }
+
+    if (userId === accountB) {
+      return [{ id: "backup-account-b" }];
+    }
+
+    throw new Error("Unexpected account ID supplied to backup lister.");
+  };
+
+  // Supplying Account B in the query must not change Account A's scope.
+  const listingA = await callApi(
+    handleBizziBuddiAuthRequest,
+    "GET",
+    `${basePath}?accountId=${encodeURIComponent(accountB)}`,
+    tokenA,
+    {
+      createGoogleCloudBackupLister: listingFactory,
+    }
+  );
+
+  assert.equal(listingA.status, 200);
+  assert.equal(listingA.body.ok, true);
+  assert.equal(listingA.body.source, "cloud");
+  assert.deepEqual(listingA.body.backups, [
+    { id: "backup-account-a" },
+  ]);
+
+  // Account B receives only its own backups.
+  const listingB = await callApi(
+    handleBizziBuddiAuthRequest,
+    "GET",
+    basePath,
+    tokenB,
+    {
+      createGoogleCloudBackupLister: listingFactory,
+    }
+  );
+
+  assert.equal(listingB.status, 200);
+  assert.equal(listingB.body.ok, true);
+  assert.deepEqual(listingB.body.backups, [
+    { id: "backup-account-b" },
+  ]);
+
+  assert.deepEqual(listingAccountCalls, [accountA, accountB]);
+
+  console.log("PASS: authenticated cloud backup listing is account-scoped");
 
   // Unauthenticated requests must be rejected before cloud download.
   let downloaderCalled = false;
