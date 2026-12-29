@@ -62,6 +62,25 @@ function describeSchedule(schedule) {
   return `Once: ${schedule.scheduledAt?.replace("T", " ")}`;
 }
 
+function formatBackupSize(value) {
+  const bytes = Number(value);
+  if (!Number.isFinite(bytes) || bytes < 0) return "Size unavailable";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function formatBackupDate(value) {
+  if (!value) return "Date unavailable";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "Date unavailable"
+    : date.toLocaleString();
+}
+
 function formatInTimezone(value, timezone) {
   if (!value) return "Not scheduled";
 
@@ -115,6 +134,12 @@ export default function BackupManagementPanel() {
   const [confirmRemoveId, setConfirmRemoveId] = useState("");
   const [removingId, setRemovingId] = useState("");
 
+  const [cloudBackups, setCloudBackups] = useState([]);
+  const [cloudBackupsLoading, setCloudBackupsLoading] = useState(true);
+  const [cloudBackupsError, setCloudBackupsError] = useState("");
+  const [validatingBackupId, setValidatingBackupId] = useState("");
+  const [validationResults, setValidationResults] = useState({});
+
   const [scheduleType, setScheduleType] = useState("daily");
   const [scheduledAt, setScheduledAt] = useState("");
   const [timeOfDay, setTimeOfDay] = useState("02:00");
@@ -148,6 +173,57 @@ export default function BackupManagementPanel() {
     return payload;
   }, []);
 
+  const loadCloudBackups = useCallback(async () => {
+    setCloudBackupsLoading(true);
+    setCloudBackupsError("");
+
+    try {
+      const payload = await request("/api/bizzibuddi/auth/cloud-backups");
+      setCloudBackups(
+        Array.isArray(payload.backups) ? payload.backups : []
+      );
+    } catch (loadError) {
+      setCloudBackupsError(
+        loadError.message || "Unable to load cloud backups."
+      );
+    } finally {
+      setCloudBackupsLoading(false);
+    }
+  }, [request]);
+
+  async function validateCloudBackup(backup) {
+    setValidatingBackupId(backup.id);
+    setValidationResults((current) => ({
+      ...current,
+      [backup.id]: { status: "running" },
+    }));
+
+    try {
+      const payload = await request(
+        `/api/bizzibuddi/auth/cloud-backups/${encodeURIComponent(backup.id)}/validate`,
+        { method: "POST" }
+      );
+
+      setValidationResults((current) => ({
+        ...current,
+        [backup.id]: {
+          status: payload.validated ? "passed" : "failed",
+          payload,
+        },
+      }));
+    } catch (validationError) {
+      setValidationResults((current) => ({
+        ...current,
+        [backup.id]: {
+          status: "failed",
+          error: validationError.message || "Backup validation failed.",
+        },
+      }));
+    } finally {
+      setValidatingBackupId("");
+    }
+  }
+
   const loadSchedules = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -169,6 +245,10 @@ export default function BackupManagementPanel() {
   useEffect(() => {
     loadSchedules();
   }, [loadSchedules]);
+
+  useEffect(() => {
+    loadCloudBackups();
+  }, [loadCloudBackups]);
 
   // Return to Create mode without discarding the user's selected settings.
   function resetForm() {
@@ -842,6 +922,166 @@ export default function BackupManagementPanel() {
         Times are interpreted in the timezone shown. Detailed
         execution history will be added separately.
       </p>
+
+      <section
+        aria-labelledby="cloud-backups-heading"
+        style={{
+          marginTop: 22,
+          paddingTop: 18,
+          borderTop: `1px solid ${BORDER}`,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            flexWrap: "wrap",
+          }}
+        >
+          <div>
+            <h4
+              id="cloud-backups-heading"
+              style={{ color: TEXT, fontSize: 15, margin: 0 }}
+            >
+              Cloud backups
+            </h4>
+            <p style={{ color: MUTED, fontSize: 12, margin: "5px 0 0" }}>
+              Review encrypted backups stored off-site and validate that
+              they can be read and checked against this workspace.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={loadCloudBackups}
+            disabled={cloudBackupsLoading || Boolean(validatingBackupId)}
+            style={{ ...buttonStyle, minHeight: 30, fontSize: 12 }}
+          >
+            {cloudBackupsLoading ? "Refreshing…" : "Refresh backups"}
+          </button>
+        </div>
+
+        {cloudBackupsError && (
+          <p role="alert" style={{ color: "#FCA5A5", fontSize: 12 }}>
+            {cloudBackupsError}
+          </p>
+        )}
+
+        {cloudBackupsLoading ? (
+          <p style={{ color: MUTED, fontSize: 13 }}>
+            Loading cloud backups…
+          </p>
+        ) : cloudBackups.length === 0 ? (
+          <p style={{ color: MUTED, fontSize: 13 }}>
+            No cloud backups were found for this account.
+          </p>
+        ) : (
+          <div style={{ display: "grid", gap: 9, marginTop: 12 }}>
+            {cloudBackups.map((backup) => {
+              const result = validationResults[backup.id];
+              const validating = validatingBackupId === backup.id;
+
+              return (
+                <div
+                  key={backup.id}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    flexWrap: "wrap",
+                    padding: "12px 13px",
+                    border: `1px solid ${BORDER}`,
+                    borderRadius: 9,
+                  }}
+                >
+                  <div style={{ minWidth: 0, flex: "1 1 260px" }}>
+                    <strong
+                      style={{
+                        display: "block",
+                        color: TEXT,
+                        fontSize: 12,
+                        overflowWrap: "anywhere",
+                      }}
+                    >
+                      {backup.id}
+                    </strong>
+                    <small
+                      style={{
+                        display: "block",
+                        color: MUTED,
+                        fontSize: 11,
+                        marginTop: 5,
+                      }}
+                    >
+                      Created {formatBackupDate(backup.createdAt)}
+                      {" · "}
+                      {formatBackupSize(backup.encryptedSize)}
+                    </small>
+                    <small
+                      style={{
+                        display: "block",
+                        color: backup.metadataValid ? "#6EE7B7" : "#FCD34D",
+                        fontSize: 11,
+                        fontWeight: 700,
+                        marginTop: 4,
+                      }}
+                    >
+                      {backup.metadataValid
+                        ? "Cloud metadata verified"
+                        : "Cloud metadata warning — validation recommended"}
+                    </small>
+
+                    {result?.status === "running" && (
+                      <p role="status" style={{ color: MUTED, fontSize: 12 }}>
+                        Validating backup against this workspace…
+                      </p>
+                    )}
+
+                    {result?.status === "passed" && (
+                      <p
+                        role="status"
+                        style={{ color: "#6EE7B7", fontSize: 12, marginBottom: 0 }}
+                      >
+                        Validation successful. The backup passed validation.
+                      </p>
+                    )}
+
+                    {result?.status === "failed" && (
+                      <p
+                        role="alert"
+                        style={{ color: "#FCA5A5", fontSize: 12, marginBottom: 0 }}
+                      >
+                        Validation failed: {result.error || "The backup did not pass validation."}
+                      </p>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => validateCloudBackup(backup)}
+                    disabled={Boolean(validatingBackupId)}
+                    style={result?.status === "passed" ? buttonStyle : primaryStyle}
+                  >
+                    {validating
+                      ? "Validating…"
+                      : result?.status === "passed"
+                        ? "Validate again"
+                        : "Validate Backup"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <p style={{ color: MUTED, fontSize: 11, lineHeight: 1.5, margin: "12px 0 0" }}>
+          Validation checks a cloud backup without restoring it or changing
+          workspace data.
+        </p>
+      </section>
     </article>
   );
 }

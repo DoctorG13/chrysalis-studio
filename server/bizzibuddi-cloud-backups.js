@@ -711,3 +711,101 @@ return async function uploadBackup(userId, backup) {
   }
 };
 }
+
+/**
+ * Lists encrypted cloud backups belonging only to the supplied account.
+ * Reads object metadata only; backup contents are never downloaded.
+ */
+export function createGoogleCloudBackupLister({
+  env = process.env,
+  storageClient = null,
+} = {}) {
+  const bucketName = String(env.GCS_BUCKET || "").trim();
+
+  if (!bucketName) {
+    throw new Error("Google Cloud backup bucket is not configured.");
+  }
+
+  let client = storageClient;
+
+  if (!client) {
+    const credentials = getServiceAccountCredentials(env);
+
+    client = new Storage({
+      projectId: credentials.project_id,
+      credentials,
+    });
+  }
+
+  const bucket = client.bucket(bucketName);
+
+  return async function listBackups(userId) {
+    const accountId = safeUserId(userId);
+    const prefix = `accounts/${accountId}/`;
+
+    const [files] = await bucket.getFiles({ prefix });
+
+    const backups = [];
+
+    for (const file of files || []) {
+      const objectName = String(file?.name || "");
+
+      // Require an immediate child of this account's prefix.
+      if (!objectName.startsWith(prefix)) continue;
+
+      const filename = objectName.slice(prefix.length);
+
+      if (
+        !filename.endsWith(".enc") ||
+        filename.includes("/")
+      ) {
+        continue;
+      }
+
+      const backupId = filename.slice(0, -4);
+
+      try {
+        validBackupId(backupId);
+      } catch {
+        continue;
+      }
+
+      const [metadata] = await file.getMetadata();
+      const encryptedSize = Number(metadata.size);
+      const cloudMetadata = metadata.metadata || {};
+
+      const metadataValid = (
+        Number.isSafeInteger(encryptedSize) &&
+        encryptedSize > 40 &&
+        encryptedSize <= MAX_BACKUP_BYTES + 40 &&
+        metadata.contentType === "application/octet-stream" &&
+        cloudMetadata.format === ENCRYPTION_FORMAT &&
+        cloudMetadata.version === ENCRYPTION_VERSION &&
+        cloudMetadata.backupId === backupId &&
+        /^[a-f0-9]{64}$/.test(
+          cloudMetadata.plaintextSha256 || ""
+        ) &&
+        /^[a-f0-9]{64}$/.test(
+          cloudMetadata.encryptedSha256 || ""
+        )
+      );
+
+      backups.push({
+        id: backupId,
+        createdAt: metadata.timeCreated || null,
+        encryptedSize: Number.isSafeInteger(encryptedSize)
+          ? encryptedSize
+          : null,
+        metadataValid,
+      });
+    }
+
+    backups.sort((a, b) => {
+      const dateA = Date.parse(a.createdAt || "") || 0;
+      const dateB = Date.parse(b.createdAt || "") || 0;
+      return dateB - dateA;
+    });
+
+    return backups;
+  };
+}

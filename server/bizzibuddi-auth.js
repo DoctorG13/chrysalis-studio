@@ -23,6 +23,7 @@ import {
   createGoogleCloudBackupUploader,
   createGoogleCloudBackupDownloader,
   createGoogleCloudBackupDeleter,
+  createGoogleCloudBackupLister,
 } from "./bizzibuddi-cloud-backups.js";
 import { isSelectableAppointmentStatus, normalizeAppointmentStatus, isCancelledAppointmentStatus } from "../shared/appointmentStatuses.js";
 
@@ -5648,6 +5649,36 @@ export async function handleBizziBuddiAuthRequest(
       return true;
     }
 
+        const cloudBackupList =
+          url.pathname === "/api/bizzibuddi/auth/cloud-backups";
+
+        if (cloudBackupList && request.method === "GET") {
+          const user = getSessionUser(request);
+
+          if (!user) {
+            sendJson(response, 401, {
+              ok: false,
+              authenticated: false,
+              error: "Authentication required.",
+            });
+            return true;
+          }
+
+          const listBackupFactory =
+            dependencies.createGoogleCloudBackupLister ??
+            createGoogleCloudBackupLister;
+
+          const listBackups = listBackupFactory();
+          const backups = await listBackups(user.id);
+
+          sendJson(response, 200, {
+            ok: true,
+            source: "cloud",
+            backups,
+          });
+
+          return true;
+        }
         const cloudBackupValidate = url.pathname.match(
       /^\/api\/bizzibuddi\/auth\/cloud-backups\/([^/]+)\/validate$/
     );
