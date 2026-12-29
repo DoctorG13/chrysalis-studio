@@ -445,6 +445,141 @@ try {
   assert.ok(crossAccountTemporaryDirectory);
   assert.equal(existsSync(crossAccountTemporaryDirectory), false);
 
+  // Cloud validation must not restore or modify the live database.
+  const validatePath = `${basePath}/${encodeURIComponent(backup.id)}/validate`;
+
+  let validationUnauthenticatedDownloaderCalled = false;
+
+  const validationUnauthenticated = await callApi(
+    handleBizziBuddiAuthRequest,
+    "POST",
+    validatePath,
+    null,
+    {
+      createGoogleCloudBackupDownloader: () => {
+        validationUnauthenticatedDownloaderCalled = true;
+        throw new Error("Downloader must not be called.");
+      },
+    }
+  );
+
+  assert.equal(validationUnauthenticated.status, 401);
+  assert.equal(validationUnauthenticatedDownloaderCalled, false);
+
+  let validationTemporaryDirectory = null;
+
+  const validationDownloaderFactory = ({ destinationDirectory }) => {
+    validationTemporaryDirectory = destinationDirectory;
+
+    return async (userId, requestedBackupId) => {
+      assert.equal(userId, accountA);
+      assert.equal(requestedBackupId, backup.id);
+
+      writeFileSync(
+        join(destinationDirectory, requestedBackupId),
+        readFileSync(backupPath)
+      );
+
+      return {
+        verified: true,
+        id: requestedBackupId,
+        checksum: backup.checksum,
+        size: backup.size,
+      };
+    };
+  };
+
+  const validated = await callApi(
+    handleBizziBuddiAuthRequest,
+    "POST",
+    validatePath,
+    tokenA,
+    {
+      createGoogleCloudBackupDownloader: validationDownloaderFactory,
+    }
+  );
+
+  assert.equal(validated.status, 200);
+  assert.equal(validated.body.ok, true);
+  assert.equal(validated.body.source, "cloud");
+  assert.equal(validated.body.validated, true);
+  assert.ok(validated.body.validation);
+  assert.ok(validationTemporaryDirectory);
+  assert.equal(existsSync(validationTemporaryDirectory), false);
+
+  let validationCrossAccountTemporaryDirectory = null;
+
+  const validationCrossAccount = await callApi(
+    handleBizziBuddiAuthRequest,
+    "POST",
+    validatePath,
+    tokenB,
+    {
+      createGoogleCloudBackupDownloader: ({ destinationDirectory }) => {
+        validationCrossAccountTemporaryDirectory = destinationDirectory;
+
+        return async (userId, requestedBackupId) => {
+          writeFileSync(
+            join(destinationDirectory, requestedBackupId),
+            readFileSync(backupPath)
+          );
+
+          return {
+            verified: true,
+            id: requestedBackupId,
+            checksum: backup.checksum,
+            size: backup.size,
+          };
+        };
+      },
+    }
+  );
+
+  assert.notEqual(validationCrossAccount.status, 200);
+  assert.equal(validationCrossAccount.body.ok, false);
+  assert.ok(validationCrossAccountTemporaryDirectory);
+  assert.equal(existsSync(validationCrossAccountTemporaryDirectory), false);
+
+  let validationFailedTemporaryDirectory = null;
+
+  const validationFailedDownload = await callApi(
+    handleBizziBuddiAuthRequest,
+    "POST",
+    validatePath,
+    tokenA,
+    {
+      createGoogleCloudBackupDownloader: ({ destinationDirectory }) => {
+        validationFailedTemporaryDirectory = destinationDirectory;
+
+        return async () => {
+          throw new Error("Simulated validation download failure.");
+        };
+      },
+    }
+  );
+
+  assert.notEqual(validationFailedDownload.status, 200);
+  assert.equal(validationFailedDownload.body.ok, false);
+  assert.ok(validationFailedTemporaryDirectory);
+  assert.equal(existsSync(validationFailedTemporaryDirectory), false);
+
+  const validationDb = new DatabaseSync(databasePath);
+
+  assert.equal(
+    validationDb.prepare(`
+      SELECT name FROM workspaces WHERE owner_user_id = ?
+    `).get(accountA).name,
+    "Changed business"
+  );
+
+  assert.equal(
+    validationDb.prepare(`
+      SELECT payload FROM bizzibuddi_people WHERE id = ?
+    `).get("person-a").payload,
+    "changed"
+  );
+
+  validationDb.close();
   // Account A can restore its own cloud backup.
   let restoreTemporaryDirectory = null;
 
