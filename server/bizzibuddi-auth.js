@@ -5648,6 +5648,69 @@ export async function handleBizziBuddiAuthRequest(
       return true;
     }
 
+        const cloudBackupValidate = url.pathname.match(
+      /^\/api\/bizzibuddi\/auth\/cloud-backups\/([^/]+)\/validate$/
+    );
+
+    if (cloudBackupValidate && request.method === "POST") {
+      const user = getSessionUser(request);
+
+      if (!user) {
+        sendJson(response, 401, {
+          ok: false,
+          authenticated: false,
+          error: "Authentication required.",
+        });
+        return true;
+      }
+
+      const backupId = decodeURIComponent(cloudBackupValidate[1]);
+      const temporaryDirectory = mkdtempSync(
+        join(tmpdir(), "bizzibuddi-cloud-validate-")
+      );
+
+      try {
+        const downloadBackupFactory =
+          dependencies.createGoogleCloudBackupDownloader ??
+          createGoogleCloudBackupDownloader;
+
+        const downloadBackup = downloadBackupFactory({
+          destinationDirectory: temporaryDirectory,
+        });
+
+        const downloaded = await downloadBackup(user.id, backupId);
+
+        if (!downloaded?.verified) {
+          throw new Error("Cloud backup verification did not complete.");
+        }
+
+        const validation = validateAccountBackup(
+          getDatabase(),
+          user.id,
+          temporaryDirectory,
+          backupId
+        );
+
+        sendJson(response, 200, {
+          ok: true,
+          authenticated: true,
+          source: "cloud",
+          validated: true,
+          validation,
+          downloaded: {
+            checksum: downloaded.checksum,
+            size: downloaded.size,
+          },
+        });
+      } finally {
+        rmSync(temporaryDirectory, {
+          recursive: true,
+          force: true,
+        });
+      }
+
+      return true;
+    }
         const cloudBackupRestore = url.pathname.match(
       /^\/api\/bizzibuddi\/auth\/cloud-backups\/([^/]+)\/restore$/
     );
