@@ -1316,8 +1316,20 @@ export default function BizzibuddiAccountPage() {
                       return <div style={{ display: "grid", gridColumn: "1 / -1", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", alignItems: "start", gap: 8, width: "100%", maxWidth: "100%", minWidth: 0, boxSizing: "border-box", paddingBottom: 3 }}>
                         {groups.map(([heading, keys]) => {
                           const items = keys.map((key) => accountItems.find((item) => item[0] === key)).filter(Boolean);
+                          const groupTargets = {
+                            "PROFILE": "account-business-setup",
+                            "BUSINESS SETUP": "account-profile-business",
+                            "CUSTOMISE": "account-profile-calendar-colours",
+                            "DATA & SAFETY": "settings-backup-schedules",
+                            "ACCOUNT": "account-details",
+                          };
+                          const groupTarget = groupTargets[heading];
+                          const groupItem = items.find((item) => item[3] === groupTarget) || ["account", heading, "account", groupTarget];
                           return <section key={heading} style={{ display: "grid", gap: 5, minWidth: 0 }}>
-                            <div style={{ border: "1px solid rgba(0,180,219,.28)", borderRadius: 8, padding: "9px 10px", color: TEXT, background: "rgba(255,255,255,.04)", fontSize: 10, fontWeight: 800, whiteSpace: "normal" }}>{heading}</div>
+                            <button type="button" onClick={() => {
+                              if (!groupTarget || !groupItem) return;
+                              navigateWorkspaceSubitem(workspaceFlyoutSection, groupItem);
+                            }} style={{ border: "1px solid rgba(0,180,219,.28)", borderRadius: 8, padding: "9px 10px", color: TEXT, background: "rgba(255,255,255,.04)", fontSize: 10, fontWeight: 800, whiteSpace: "normal", textAlign: "left", cursor: "pointer", width: "100%" }}>{heading}</button>
                             <div style={{ display: "grid", gap: 5, padding: "0 0 2px 8px", minWidth: 0 }}>
                               {items.map((item) => <button key={item[0]} type="button" onClick={() => navigateWorkspaceSubitem(workspaceFlyoutSection, item)} style={{ ...workspaceSubnavTab(workspaceNavItem === item[0], workspaceFlyoutSection, item[0]), minHeight: 34, padding: "8px 10px", fontSize: 11, textAlign: "left" }}>{item[1]}</button>)}
                             </div>
@@ -4656,7 +4668,7 @@ function PlansPanel({ onSelectPlan }) {
   return <section id="plans-membership"><div style={centerStyle}><h2 style={sectionHeading}>Get more time back.</h2><p style={copyStyle}>Choose the level of BizziBuddi that fits your business. Your selected membership is saved to your BizziBuddi account in this development preview.</p></div><div style={plansGrid}>{plans.map((plan) => <article key={plan.id} style={{ ...cardStyle(), border: plan.featured ? `2px solid ${RED}` : `1px solid ${BORDER}`, display: "flex", flexDirection: "column" }}>{plan.featured && <span style={popularBadge}>MOST POPULAR</span>}<h3 style={planTitle}>{plan.name}</h3><div style={priceStyle}>{plan.price}<small style={smallText}>{plan.period}</small></div><p style={copyStyle}>{plan.description}</p><ul style={{ paddingLeft: 20, lineHeight: 2, flex: 1 }}>{plan.features.map((feature) => <li key={feature}>{feature}</li>)}</ul><button type="button" onClick={() => onSelectPlan(plan.name)} style={plan.featured ? primaryButton : secondaryButton}>{plan.name === "Free" ? "Start Free" : `Choose ${plan.name}`}</button></article>)}</div></section>;
 }
 
-function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusinessDetailsChanged, logoVersion, statusColourSettings, setStatusColourSettings, statusColoursLoading, statusColoursSaving, statusColoursMessage, statusColoursError, saveStatusColourSettings }) {
+function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusinessDetailsChanged, onMembership, logoVersion, statusColourSettings, setStatusColourSettings, statusColoursLoading, statusColoursSaving, statusColoursMessage, statusColoursError, saveStatusColourSettings }) {
   const [colourHexDrafts, setColourHexDrafts] = useState({});
   const [profile, setProfile] = useState(null);
   const [personalName, setPersonalName] = useState(account?.name || "");
@@ -4929,16 +4941,22 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
     String(defaultHourlyRate).trim() !== String(account?.defaultHourlyRate ?? "");
 
   function jumpToProfileSection(sectionId) {
-    const target = document.getElementById(sectionId);
-    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (!sectionId) return;
+
+    // Run after the menu's click/default handling so the native <details>
+    // disclosure cannot undo the requested scroll position.
+    window.requestAnimationFrame(() => {
+      const target = document.getElementById(sectionId);
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
   }
 
   const profileSectionGroups = [
-    ["PROFILE", [["account-business-setup", "Business profile"], ["account-profile-personal", "Personal details"], ["account-profile-business", "Business details"]]],
-    ["BUSINESS SETUP", [["account-profile-payment", "Payment details"], ["account-profile-labour", "Production labour"], ["account-profile-configuration", "Business configuration"], ["account-profile-calendar-colours", "Calendar colours"]]],
-    ["CUSTOMISE", [["account-profile-custom-fields", "Custom fields"], ["account-profile-appearance", "Brand & appearance"]]],
-    ["DATA & SAFETY", [["settings-backup-schedules", "Automated backups"], ["settings-backups", "Backups & restore"], ["settings-data", "Start fresh"]]],
-    ["ACCOUNT", [["account-membership", "Membership"], ["plans-membership", "Plans & upgrades"], ["__logout__", "Log out"]]],
+    ["PROFILE", "account-business-setup", [["account-business-setup", "Business profile"], ["account-profile-personal", "Personal details"], ["account-profile-business", "Business details"]]],
+    ["BUSINESS SETUP", "account-profile-business", [["account-profile-payment", "Payment details"], ["account-profile-labour", "Production labour"], ["account-profile-configuration", "Business configuration"], ["account-profile-calendar-colours", "Calendar colours"]]],
+    ["CUSTOMISE", "account-profile-calendar-colours", [["account-profile-custom-fields", "Custom fields"], ["account-profile-appearance", "Brand & appearance"]]],
+    ["DATA & SAFETY", "settings-backup-schedules", [["settings-backup-schedules", "Automated backups"], ["settings-backups", "Backups & restore"], ["settings-data", "Start fresh"]]],
+    ["ACCOUNT", "account-membership", [["account-membership", "Membership"], ["plans-membership", "Plans & upgrades"], ["__logout__", "Log out"]]],
   ];
 
   return (
@@ -4952,9 +4970,24 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
       </div>
       <p style={copyStyle}>Keep your personal account details and business contact information up to date.</p>
       <nav aria-label="Business profile sections" style={{ position: "sticky", top: 8, zIndex: 35, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(112px, 1fr))", alignItems: "start", gap: 7, marginTop: 14, marginBottom: 6, padding: 9, border: "1px solid " + BORDER, borderRadius: 12, background: "rgba(15,23,42,.96)", backdropFilter: "blur(12px)" }}>
-        {profileSectionGroups.map(([heading, links]) => (
+        {profileSectionGroups.map(([heading, groupTarget, links]) => (
           <details key={heading} onMouseEnter={(event) => { const details = event.currentTarget; if (details.dataset.closeTimer) { window.clearTimeout(Number(details.dataset.closeTimer)); delete details.dataset.closeTimer; } details.parentElement?.querySelectorAll(":scope > details").forEach((sibling) => { if (sibling !== details) sibling.open = false; }); details.open = true; }} onMouseLeave={(event) => { const details = event.currentTarget; if (details.dataset.closeTimer) window.clearTimeout(Number(details.dataset.closeTimer)); details.dataset.closeTimer = String(window.setTimeout(() => { if (!details.matches(":hover")) details.open = false; delete details.dataset.closeTimer; }, 500)); }} onFocus={(event) => { event.currentTarget.open = true; }} style={{ position: "relative", minWidth: 0 }}>
-            <summary onClick={(event) => event.preventDefault()} style={{ listStyle: "none", cursor: "default", border: "1px solid " + BORDER, borderRadius: 8, padding: "9px 10px", color: TEXT, background: "rgba(255,255,255,.04)", fontSize: 10, fontWeight: 800, whiteSpace: "normal" }}>{heading} ▾</summary>
+            <summary onClick={(event) => {
+              // Keep the dropdown open, but prevent the browser's native
+              // disclosure action from competing with the section navigation.
+              event.preventDefault();
+              if (heading === "ACCOUNT") {
+                const accountArea = document.getElementById("account-details");
+                if (accountArea) {
+                  window.requestAnimationFrame(() => {
+                    const top = accountArea.getBoundingClientRect().top + window.scrollY;
+                    window.scrollTo({ top: Math.max(0, top - 12), behavior: "smooth" });
+                  });
+                }
+                return;
+              }
+              jumpToProfileSection(groupTarget);
+            }} style={{ listStyle: "none", cursor: "pointer", border: "1px solid " + BORDER, borderRadius: 8, padding: "9px 10px", color: TEXT, background: "rgba(255,255,255,.04)", fontSize: 10, fontWeight: 800, whiteSpace: "normal" }}>{heading} ▾</summary>
             <div style={{ position: "absolute", zIndex: 90, top: "100%", left: 0, width: "max-content", minWidth: 190, maxWidth: "min(300px, calc(100vw - 36px))", display: "grid", gap: 5, padding: 8, border: "1px solid " + BORDER, borderRadius: 10, background: "#071D30", boxShadow: "0 12px 28px rgba(0,0,0,.35)" }}>
               {links.map(([sectionId, label]) => <button key={sectionId + label} type="button" onClick={() => {
                 if (sectionId === "__logout__") { onLogout?.(); return; }
@@ -5647,7 +5680,7 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
         <h2 style={sectionHeading}>Settings.</h2>
         <p style={copyStyle}>Manage your profile, business setup, customisation, and data safety.</p>
       </div>
-      <BusinessSetupPanel account={account} onAccountUpdate={onAccountUpdate} onLogoChange={onLogoChange} onBusinessDetailsChanged={onBusinessDetailsChanged} logoVersion={logoVersion} statusColourSettings={statusColourSettings} setStatusColourSettings={setStatusColourSettings} statusColoursLoading={statusColoursLoading} statusColoursSaving={statusColoursSaving} statusColoursMessage={statusColoursMessage} statusColoursError={statusColoursError} saveStatusColourSettings={saveStatusColourSettings} />
+      <BusinessSetupPanel account={account} onAccountUpdate={onAccountUpdate} onLogoChange={onLogoChange} onBusinessDetailsChanged={onBusinessDetailsChanged} onMembership={onMembership} logoVersion={logoVersion} statusColourSettings={statusColourSettings} setStatusColourSettings={setStatusColourSettings} statusColoursLoading={statusColoursLoading} statusColoursSaving={statusColoursSaving} statusColoursMessage={statusColoursMessage} statusColoursError={statusColoursError} saveStatusColourSettings={saveStatusColourSettings} />
       <BackupManagementPanel />
       <article id="settings-backups" style={{ ...reportCard, marginTop: 22 }}>
         <div style={reportCardHeading}>
