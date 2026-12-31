@@ -139,6 +139,9 @@ export default function BackupManagementPanel() {
   const [cloudBackupsError, setCloudBackupsError] = useState("");
   const [validatingBackupId, setValidatingBackupId] = useState("");
   const [validationResults, setValidationResults] = useState({});
+  const [confirmRestoreId, setConfirmRestoreId] = useState("");
+  const [restoringBackupId, setRestoringBackupId] = useState("");
+  const [restoreResults, setRestoreResults] = useState({});
 
   const [scheduleType, setScheduleType] = useState("daily");
   const [scheduledAt, setScheduledAt] = useState("");
@@ -221,6 +224,40 @@ export default function BackupManagementPanel() {
       }));
     } finally {
       setValidatingBackupId("");
+    }
+  }
+
+  async function restoreCloudBackup(backup) {
+    setRestoringBackupId(backup.id);
+    setConfirmRestoreId("");
+    setRestoreResults((current) => ({
+      ...current,
+      [backup.id]: { status: "running" },
+    }));
+
+    try {
+      const payload = await request(
+        `/api/bizzibuddi/auth/cloud-backups/${encodeURIComponent(backup.id)}/restore`,
+        { method: "POST" }
+      );
+
+      setRestoreResults((current) => ({
+        ...current,
+        [backup.id]: {
+          status: "passed",
+          payload,
+        },
+      }));
+    } catch (restoreError) {
+      setRestoreResults((current) => ({
+        ...current,
+        [backup.id]: {
+          status: "failed",
+          error: restoreError.message || "Cloud backup restore failed.",
+        },
+      }));
+    } finally {
+      setRestoringBackupId("");
     }
   }
 
@@ -956,7 +993,7 @@ export default function BackupManagementPanel() {
           <button
             type="button"
             onClick={loadCloudBackups}
-            disabled={cloudBackupsLoading || Boolean(validatingBackupId)}
+            disabled={cloudBackupsLoading || Boolean(validatingBackupId) || Boolean(restoringBackupId)}
             style={{ ...buttonStyle, minHeight: 30, fontSize: 12 }}
           >
             {cloudBackupsLoading ? "Refreshing…" : "Refresh backups"}
@@ -1057,20 +1094,96 @@ export default function BackupManagementPanel() {
                         Validation failed: {result.error || "The backup did not pass validation."}
                       </p>
                     )}
+
+                    {restoreResults[backup.id]?.status === "running" && (
+                      <p role="status" style={{ color: MUTED, fontSize: 12, marginBottom: 0 }}>
+                        Restoring this cloud backup and creating a safety backup first…
+                      </p>
+                    )}
+
+                    {restoreResults[backup.id]?.status === "passed" && (
+                      <p role="status" style={{ color: "#6EE7B7", fontSize: 12, marginBottom: 0 }}>
+                        Cloud restore completed. Reload the workspace to load the restored data.
+                      </p>
+                    )}
+
+                    {restoreResults[backup.id]?.status === "failed" && (
+                      <p role="alert" style={{ color: "#FCA5A5", fontSize: 12, marginBottom: 0 }}>
+                        Restore failed: {restoreResults[backup.id].error}
+                      </p>
+                    )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => validateCloudBackup(backup)}
-                    disabled={Boolean(validatingBackupId)}
-                    style={result?.status === "passed" ? buttonStyle : primaryStyle}
-                  >
-                    {validating
-                      ? "Validating…"
-                      : result?.status === "passed"
-                        ? "Validate again"
-                        : "Validate Backup"}
-                  </button>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      onClick={() => validateCloudBackup(backup)}
+                      disabled={Boolean(validatingBackupId) || Boolean(restoringBackupId)}
+                      style={result?.status === "passed" ? buttonStyle : primaryStyle}
+                    >
+                      {validating
+                        ? "Validating…"
+                        : result?.status === "passed"
+                          ? "Validate again"
+                          : "Validate Backup"}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setConfirmRestoreId(
+                        confirmRestoreId === backup.id ? "" : backup.id
+                      )}
+                      disabled={Boolean(validatingBackupId) || Boolean(restoringBackupId)}
+                      style={buttonStyle}
+                    >
+                      Restore
+                    </button>
+                  </div>
+
+                  {confirmRestoreId === backup.id && (
+                    <div
+                      role="group"
+                      aria-label={`Confirm restore of ${backup.id}`}
+                      style={{
+                        flex: "1 0 100%",
+                        padding: 13,
+                        border: "1px solid rgba(252,211,77,.45)",
+                        borderRadius: 8,
+                        background: "rgba(120,80,0,.12)",
+                      }}
+                    >
+                      <strong style={{ display: "block", color: TEXT, fontSize: 13 }}>
+                        Restore this cloud backup?
+                      </strong>
+                      <p style={{ color: MUTED, fontSize: 12, lineHeight: 1.5, margin: "7px 0" }}>
+                        This will replace the current workspace data with the selected backup. A safety backup of the current workspace will be created automatically before restoration.
+                      </p>
+                      <p style={{ color: "#FCD34D", fontSize: 12, fontWeight: 700, margin: "0 0 10px" }}>
+                        This action changes your current workspace and cannot be undone from this confirmation.
+                      </p>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRestoreId("")}
+                          style={buttonStyle}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => restoreCloudBackup(backup)}
+                          disabled={Boolean(validatingBackupId) || Boolean(restoringBackupId)}
+                          style={{
+                            ...primaryStyle,
+                            background: "#B45309",
+                            borderColor: "#B45309",
+                          }}
+                        >
+                          {restoringBackupId === backup.id ? "Restoring…" : "Confirm restore"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}
