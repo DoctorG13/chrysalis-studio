@@ -1172,7 +1172,7 @@ export default function BackupManagementPanel() {
                         <button
                           type="button"
                           onClick={() => restoreCloudBackup(backup)}
-                          disabled={Boolean(restoringBackupId)}
+                          disabled={Boolean(validatingBackupId) || Boolean(restoringBackupId)}
                           style={{
                             ...primaryStyle,
                             background: "#B45309",
