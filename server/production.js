@@ -556,7 +556,9 @@ function createGateway() {
       (request.method === "GET" &&
         url.pathname === "/api/database/backups") ||
       ((request.method === "PUT" || request.method === "DELETE") &&
-        url.pathname.startsWith("/api/database/backups/"));
+        url.pathname.startsWith("/api/database/backups/")) ||
+      (request.method === "POST" &&
+        url.pathname.startsWith("/api/database/restore/"));
 
     const isAppointmentRequest =
       url.pathname === "/api/appointments" ||
