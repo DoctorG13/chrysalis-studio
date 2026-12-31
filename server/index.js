@@ -1433,13 +1433,17 @@ function getBackupById(id) {
     !filename.startsWith("chrysalis-") ||
     !filename.endsWith(".db")
   ) {
-    throw new Error("Invalid backup version.");
+    const error = new Error("Invalid backup version.");
+    error.statusCode = 400;
+    throw error;
   }
 
   const fullPath = join(BACKUP_DIR, filename);
 
   if (!existsSync(fullPath)) {
-    throw new Error("That backup version could not be found.");
+    const error = new Error("That backup version could not be found.");
+    error.statusCode = 404;
+    throw error;
   }
 
   return fullPath;
@@ -2085,7 +2089,9 @@ function createApiServer(database) {
         );
 
         if (!selectedBackup) {
-          throw new Error("That backup version could not be found.");
+          const error = new Error("That backup version could not be found.");
+          error.statusCode = 404;
+          throw error;
         }
         if (!existsSync(photoBackupPath(backupPath))) {
           throw new Error(
@@ -2235,7 +2241,7 @@ function createApiServer(database) {
       sendJson(response, 404, { ok: false, error: "Not found" });
     } catch (error) {
       console.error(error);
-      sendJson(response, 500, {
+      sendJson(response, Number.isInteger(error?.statusCode) ? error.statusCode : 500, {
         ok: false,
         error: error instanceof Error ? error.message : String(error),
       });
