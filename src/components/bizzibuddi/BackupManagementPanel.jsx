@@ -248,10 +248,6 @@ export default function BackupManagementPanel() {
           payload,
         },
       }));
-      setValidationResults((current) => ({
-        ...current,
-        [backup.id]: { status: "passed" },
-      }));
     } catch (restoreError) {
       setRestoreResults((current) => ({
         ...current,
@@ -997,7 +993,7 @@ export default function BackupManagementPanel() {
           <button
             type="button"
             onClick={loadCloudBackups}
-            disabled={cloudBackupsLoading || Boolean(validatingBackupId)}
+            disabled={cloudBackupsLoading || Boolean(validatingBackupId) || Boolean(restoringBackupId)}
             style={{ ...buttonStyle, minHeight: 30, fontSize: 12 }}
           >
             {cloudBackupsLoading ? "Refreshing…" : "Refresh backups"}
