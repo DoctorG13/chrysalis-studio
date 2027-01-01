@@ -1,6 +1,19 @@
 # Unreleased
 
 ### Added
+- Added scheduler execution logging for due schedules, skipped executions, start delays, completion times and durations.
+- Added logging of verified cloud backup uploads, including the remote object name.
+- Added failure logging with schedule, account and retry-attempt details.
+- Added throttled idle and retention summaries to improve scheduler visibility without excessive log output.
+- Displayed cloud backup creation dates using the browser's local timezone and identified the timezone alongside each date.
+
+### Testing
+- Backup scheduler tests passed, including recurring and once-off schedules, account isolation, retries, interrupted execution recovery, integrity checks and cloud upload success and failure.
+- Production release checks passed.
+- Production build passed.
+- Git diff whitespace checks passed.
+
+### Added
 - Added an account-scoped Cloud Backups section to Backup Management.
 - Displayed cloud backup creation dates, encrypted file sizes and metadata verification status.
 - Added non-destructive backup validation with progress and clear validation results.

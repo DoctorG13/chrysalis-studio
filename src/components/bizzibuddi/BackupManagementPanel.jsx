@@ -8,6 +8,21 @@ const TEXT = "#FFFFFF";
 const ACCENT = "var(--workspace-accent, #2563EB)";
 const DEFAULT_TIMEZONE = "Australia/Brisbane";
 
+function getBrowserTimezone() {
+  try {
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+    if (timezone) {
+      new Intl.DateTimeFormat("en-AU", { timeZone: timezone });
+      return timezone;
+    }
+  } catch {
+    // Use Brisbane when browser timezone detection is unavailable.
+  }
+
+  return DEFAULT_TIMEZONE;
+}
+
 const FALLBACK_TIMEZONES = [
   "Australia/Brisbane",
   "Australia/Sydney",
@@ -73,12 +88,21 @@ function formatBackupSize(value) {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-function formatBackupDate(value) {
+function formatBackupDate(value, timezone) {
   if (!value) return "Date unavailable";
+
   const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? "Date unavailable"
-    : date.toLocaleString();
+  if (Number.isNaN(date.getTime())) return "Date unavailable";
+
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: timezone,
+    }).format(date);
+  } catch {
+    return date.toLocaleString();
+  }
 }
 
 function formatInTimezone(value, timezone) {
@@ -148,7 +172,7 @@ export default function BackupManagementPanel() {
   const [timeOfDay, setTimeOfDay] = useState("02:00");
   const [weekday, setWeekday] = useState("1");
   const [dayOfMonth, setDayOfMonth] = useState("1");
-  const [timezone, setTimezone] = useState(DEFAULT_TIMEZONE);
+  const [timezone, setTimezone] = useState(getBrowserTimezone);
   const [retentionDays, setRetentionDays] = useState("30");
   const [minimumRestorePoints, setMinimumRestorePoints] = useState("5");
 
@@ -1053,7 +1077,7 @@ export default function BackupManagementPanel() {
                         marginTop: 5,
                       }}
                     >
-                      Created {formatBackupDate(backup.createdAt)}
+                      Created {formatBackupDate(backup.createdAt, getBrowserTimezone())} ({getBrowserTimezone()})
                       {" · "}
                       {formatBackupSize(backup.encryptedSize)}
                     </small>

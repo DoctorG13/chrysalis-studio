@@ -11,6 +11,25 @@ const LEASE_DURATION_MS = 90 * 1000;
 const HEARTBEAT_INTERVAL_MS = 20 * 1000;
 const STALE_EXECUTION_MS = 5 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
+const IDLE_SUMMARY_INTERVAL_MS = 60 * 60 * 1000;
+let lastIdleSummaryAt = 0;
+let lastRetentionSummaryAt = 0;
+
+function logThrottledSummary(kind, message, details, now = Date.now()) {
+  const previous = kind === "retention"
+    ? lastRetentionSummaryAt
+    : lastIdleSummaryAt;
+
+  if (now - previous < IDLE_SUMMARY_INTERVAL_MS) return;
+
+  if (kind === "retention") {
+    lastRetentionSummaryAt = now;
+  } else {
+    lastIdleSummaryAt = now;
+  }
+
+  console.log(message, details);
+}
 
 function isoNow(value = new Date()) {
   return value.toISOString();
@@ -363,10 +382,10 @@ function completeExecution(
         WHERE id = ? AND user_id = ?
       `).run(nowIso, nowIso, schedule.id, schedule.user_id);
     } else {
-    const nextOccurrence = getNextBackupOccurrence(
+      const nextOccurrence = getNextBackupOccurrence(
         toScheduleInput(schedule),
         now
-    );
+      );
 
       db.prepare(`
         UPDATE bizzibuddi_backup_schedules
@@ -409,7 +428,6 @@ function failExecution(
       FROM bizzibuddi_backup_executions
       WHERE id = ?
     `).get(executionId);
-
     const localBackupPath = backup?.path || (
       backup?.id && backupDirectory
         ? join(backupDirectory, backup.id)
@@ -512,6 +530,19 @@ export async function processDueBackupSchedules(db, options = {}) {
   try {
     const dueSchedules = getDueSchedules(db, now);
 
+    if (dueSchedules.length > 0) {
+      console.log(
+        `[backup-scheduler] Found ${dueSchedules.length} due schedule(s) at ${isoNow(now)}.`
+      );
+    } else {
+      logThrottledSummary(
+        "idle",
+        "[backup-scheduler] No due backup schedules.",
+        { checkedAtUtc: isoNow(now) },
+        Date.now()
+      );
+    }
+
     for (const schedule of dueSchedules) {
       let backup = null;
       let occurrence;
@@ -522,9 +553,38 @@ export async function processDueBackupSchedules(db, options = {}) {
         claim = claimExecution(db, schedule, occurrence, executionTime());
 
         if (!claim.claimed) {
+          console.log(
+            "[backup-scheduler] Skipped scheduled backup:",
+            {
+              scheduleId: schedule.id,
+              accountId: schedule.user_id,
+              reason: claim.reason,
+            }
+          );
           result.skipped++;
           continue;
         }
+
+        const startedAtUtc = isoNow(executionTime());
+        const scheduledAtUtc = schedule.next_run_at;
+        const scheduledAtMs = Date.parse(scheduledAtUtc);
+        const startedAtMs = Date.parse(startedAtUtc);
+        const startDelayMs = Number.isFinite(scheduledAtMs)
+          ? Math.max(0, startedAtMs - scheduledAtMs)
+          : null;
+
+        console.log(
+          "[backup-scheduler] Starting scheduled backup:",
+          {
+            scheduleId: schedule.id,
+            accountId: schedule.user_id,
+            timezone: schedule.timezone,
+            scheduledAtUtc,
+            startedAtUtc,
+            startDelayMs,
+            attempt: claim.attempt,
+          }
+        );
 
         checkDatabaseIntegrity(db);
 
@@ -553,6 +613,15 @@ export async function processDueBackupSchedules(db, options = {}) {
           }
 
           remoteObjectName = uploadResult.objectName;
+          console.log(
+            "[backup-scheduler] Cloud backup upload verified:",
+            {
+              scheduleId: schedule.id,
+              backupId: backup.id,
+              remoteObjectName,
+              verifiedAtUtc: isoNow(executionTime()),
+            }
+          );
         }
 
         if (leaseWorker && !leaseWorker.leaseHealthy) {
@@ -561,6 +630,7 @@ export async function processDueBackupSchedules(db, options = {}) {
           );
         }
 
+        const completedAtUtc = isoNow(executionTime());
         completeExecution(
           db,
           schedule,
@@ -568,13 +638,39 @@ export async function processDueBackupSchedules(db, options = {}) {
           occurrence,
           backup,
           remoteObjectName,
-          executionTime(),
+          new Date(completedAtUtc),
           ownerToken
+        );
+
+        console.log(
+          "[backup-scheduler] Scheduled backup completed:",
+          {
+            scheduleId: schedule.id,
+            accountId: schedule.user_id,
+            backupId: backup.id,
+            startedAtUtc,
+            completedAtUtc,
+            durationMs: Math.max(
+              0,
+              Date.parse(completedAtUtc) - Date.parse(startedAtUtc)
+            ),
+            cloudVerified: Boolean(remoteObjectName),
+          }
         );
 
         result.processed++;
       } catch (error) {
         if (claim?.claimed) {
+          console.error(
+            "[backup-scheduler] Scheduled backup failed:",
+            {
+              scheduleId: schedule.id,
+              accountId: schedule.user_id,
+              attempt: claim.attempt,
+              maxAttempts: MAX_ATTEMPTS,
+              error: String(error?.message || error),
+            }
+          );
           try {
             failExecution(
               db,
@@ -592,12 +688,21 @@ export async function processDueBackupSchedules(db, options = {}) {
               recordError
             );
           }
+        } else {
+          console.error(
+            "[backup-scheduler] Could not process scheduled backup:",
+            {
+              scheduleId: schedule.id,
+              accountId: schedule.user_id,
+              reason: claim?.reason || "execution-not-claimed",
+              error: String(error?.message || error),
+            }
+          );
         }
 
         result.failed++;
       }
-        }
-
+    }
     if (deleteCloudBackup) {
       try {
         if (leaseWorker && !leaseWorker.leaseHealthy) {
@@ -615,8 +720,22 @@ export async function processDueBackupSchedules(db, options = {}) {
           },
         });
 
-        if (retentionResult.deleted > 0 || retentionResult.failed > 0) {
-          console.log("[backup-scheduler] Backup retention completed:", retentionResult);
+        if (
+          retentionResult.deleted > 0 ||
+          retentionResult.cloudDeleted > 0 ||
+          retentionResult.failed > 0
+        ) {
+          console.log(
+            "[backup-scheduler] Backup retention completed:",
+            retentionResult
+          );
+        } else {
+          logThrottledSummary(
+            "retention",
+            "[backup-scheduler] Backup retention checked; no cleanup was required.",
+            retentionResult,
+            Date.now()
+          );
         }
       } catch (error) {
         console.error("[backup-scheduler] Backup retention failed:", error);
