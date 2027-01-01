@@ -56,5 +56,8 @@ test("removes forecast-period wording from extracted location candidates", () =>
   assert.equal(cleanWeatherLocationCandidate("the next week in Brisbane"), "Brisbane");
   assert.equal(cleanWeatherLocationCandidate("next 7 days in Sydney"), "Sydney");
   assert.equal(cleanWeatherLocationCandidate("Brisbane for the week ahead"), "Brisbane");
+  assert.equal(cleanWeatherLocationCandidate("Brisbane for the next seven days"), "Brisbane");
+  assert.equal(cleanWeatherLocationCandidate("Brisbane for next seven days"), "Brisbane");
+  assert.equal(cleanWeatherLocationCandidate("Brisbane for the next 7 days"), "Brisbane");
   assert.equal(cleanWeatherLocationCandidate("the next week"), "");
 });

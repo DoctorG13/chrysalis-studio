@@ -1,5 +1,14 @@
 # Unreleased
 
+### Fixed
+- Fixed weather location extraction when weekly forecast requests include wording such as "Brisbane for the next seven days".
+- Added regression coverage for forecast-period phrases containing "the next seven days" and "the next 7 days".
+
+### Testing
+- Weather intent and location-cleaning tests passed (18 tests).
+- Local seven-day weather forecast verified with all seven daily entries.
+- Conversational weather follow-up verified using "What about Saturday?".
+
 ### Added
 - Added scheduler execution logging for due schedules, skipped executions, start delays, completion times and durations.
 - Added logging of verified cloud backup uploads, including the remote object name.

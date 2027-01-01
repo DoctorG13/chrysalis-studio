@@ -15,10 +15,14 @@ export function isWeeklyForecastRequest(question) {
 
 /**
  * Remove a forecast-period phrase accidentally captured as part of a place.
- * Examples: "the next week in Brisbane" -> "Brisbane".
+ * Examples:
+ * "the next week in Brisbane" -> "Brisbane"
+ * "Brisbane for the next seven days" -> "Brisbane"
  */
 export function cleanWeatherLocationCandidate(value) {
-  const period = "(?:(?:the\\s+)?(?:next|coming|this)\\s+week|(?:the\\s+)?week\\s+ahead|(?:next\\s+)?(?:seven|7)\\s+days|(?:seven|7)[- ]day|weekly)";
+  const period =
+    "(?:(?:the\\s+)?(?:next|coming|this)\\s+week|(?:the\\s+)?week\\s+ahead|(?:the\\s+)?(?:next\\s+)?(?:seven|7)\\s+days|(?:seven|7)[- ]day|weekly)";
+
   return String(value || "")
     .trim()
     .replace(new RegExp("^" + period + "(?:\\s+(?:weather|forecast))?\\s+(?:in|for|at)\\s+", "i"), "")
