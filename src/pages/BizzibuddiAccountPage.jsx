@@ -4955,7 +4955,7 @@ function BusinessSetupPanel({ account, onAccountUpdate, onLogoChange, onBusiness
     ["PROFILE", "account-business-setup", [["account-business-setup", "Business profile"], ["account-profile-personal", "Personal details"], ["account-profile-business", "Business details"]]],
     ["BUSINESS SETUP", "account-profile-business", [["account-profile-payment", "Payment details"], ["account-profile-labour", "Production labour"], ["account-profile-configuration", "Business configuration"], ["account-profile-calendar-colours", "Calendar colours"]]],
     ["CUSTOMISE", "account-profile-calendar-colours", [["account-profile-custom-fields", "Custom fields"], ["account-profile-appearance", "Brand & appearance"]]],
-    ["DATA & SAFETY", "settings-backup-schedules", [["settings-backup-schedules", "Automated backups"], ["settings-backups", "Backups & restore"], ["settings-data", "Start fresh"]]],
+    ["DATA & SAFETY", "settings-backup-schedules", [["settings-backup-schedules", "Automated backups"], ["settings-backups", "Local Backups & Restore"], ["settings-data", "Start fresh"]]],
     ["ACCOUNT", "account-membership", [["account-membership", "Membership"], ["plans-membership", "Plans & upgrades"], ["__logout__", "Log out"]]],
   ];
 
@@ -5686,13 +5686,13 @@ function BusinessProfilePanel({ account, onBack, onResetBusiness, onAccountUpdat
         <div style={reportCardHeading}>
           <div>
             <small style={smallText}>DATA SAFETY</small>
-            <strong style={{ display: "block", marginTop: 5, fontSize: 18 }}>Backups & restore</strong>
+            <strong style={{ display: "block", marginTop: 5, fontSize: 18 }}>Local Backups & Restore</strong>
           </div>
           <button type="button" onClick={createBackup} disabled={backupLoading || Boolean(backupActionId)} style={{ ...primaryButton, width: "auto" }}>
             {backupLoading ? "Working…" : "Create backup"}
           </button>
         </div>
-        <p style={{ ...copyStyle, marginTop: 12 }}>Create a saved version of your business database, or restore a previous version. Restoring replaces the current workspace; a safety backup is made first.</p>
+        <p style={{ ...copyStyle, marginTop: 12 }}>Create a saved copy of your business database on this workspace, or restore a previous local backup. Restoring replaces the current workspace; a safety backup is made first.</p>
         {backupMessage && <p role="status" style={{ ...copyStyle, color: "#6EE7B7", marginTop: 12 }}>{backupMessage}</p>}
         {backupError && <p role="alert" style={{ ...copyStyle, color: "#FCA5A5", marginTop: 12 }}>{backupError}</p>}
         <div style={{ display: "grid", gap: 6, marginTop: 12 }}>
@@ -15758,7 +15758,7 @@ const workspaceSubnav = {
     ["account-custom-fields", "Custom fields", "account", "account-profile-custom-fields"],
     ["account-appearance", "Brand & appearance", "account", "account-profile-appearance"],
     ["account-backup-schedules", "Automated backups", "account", "settings-backup-schedules"],
-    ["account-backups", "Backups & restore", "account", "settings-backups"],
+    ["account-backups", "Local Backups & Restore", "account", "settings-backups"],
     ["account-start-fresh", "Start fresh", "account", "settings-data"],
     ["membership", "Membership", "membership", "account-membership"],
     ["plans", "Plans & upgrades", "membership", "plans-membership"],

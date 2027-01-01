@@ -1,4 +1,11 @@
 # Unreleased
+### Changed
+- Reorganised Backups & Recovery with a protection overview, separate Automatic Backups and Cloud Backups & Recovery sections.
+- Clarified local workspace backups as Local Backups & Restore, keeping existing backup, restore and Start fresh actions unchanged.
+
+### Testing
+- Production build passed.
+- Git diff whitespace check passed.
 
 ### Fixed
 - Fixed weather location extraction when weekly forecast requests include wording such as "Brisbane for the next seven days".

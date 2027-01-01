@@ -447,6 +447,24 @@ export default function BackupManagementPanel() {
     [schedules]
   );
 
+  const nextScheduledRun = useMemo(() => {
+    const upcoming = schedules
+      .filter(
+        (item) =>
+          item.enabled &&
+          item.status === "active" &&
+          item.nextRunAt &&
+          !Number.isNaN(new Date(item.nextRunAt).getTime())
+      )
+      .sort(
+        (a, b) =>
+          new Date(a.nextRunAt).getTime() -
+          new Date(b.nextRunAt).getTime()
+      );
+
+    return upcoming[0] || null;
+  }, [schedules]);
+
   const availableTimezones = useMemo(
     () => [...new Set([...TIMEZONES, timezone])].sort(),
     [timezone]
@@ -481,7 +499,7 @@ export default function BackupManagementPanel() {
               letterSpacing: ".12em",
             }}
           >
-            AUTOMATED DATA PROTECTION
+            BACKUPS & RECOVERY
           </small>
 
           <h3
@@ -491,7 +509,7 @@ export default function BackupManagementPanel() {
               fontSize: 19,
             }}
           >
-            Scheduled cloud backups
+            Protect your business data
           </h3>
 
           <p
@@ -502,22 +520,65 @@ export default function BackupManagementPanel() {
               fontSize: 13,
             }}
           >
-            Automatically create encrypted off-site backups of this
-            business workspace.
+            Manage automatic backups, secure cloud storage and recovery
+            options for this business workspace.
           </p>
         </div>
 
-        <div
-          style={{
-            color: MUTED,
-            fontSize: 12,
-            whiteSpace: "nowrap",
-          }}
-        >
-          {activeCount} active schedule
-          {activeCount === 1 ? "" : "s"}
-        </div>
+
       </div>
+
+      <section
+        aria-label="Backup protection overview"
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+          gap: 10,
+          marginTop: 18,
+          marginBottom: 22,
+        }}
+      >
+        <div style={{ padding: 14, border: `1px solid ${BORDER}`, borderRadius: 10 }}>
+          <small style={{ color: MUTED, fontSize: 11 }}>Automatic schedules</small>
+          <div style={{ color: TEXT, fontSize: 23, fontWeight: 800, marginTop: 5 }}>
+            {activeCount}
+          </div>
+          <small style={{ color: MUTED, fontSize: 11 }}>
+            {activeCount === 1 ? "Active schedule" : "Active schedules"}
+          </small>
+        </div>
+
+        <div style={{ padding: 14, border: `1px solid ${BORDER}`, borderRadius: 10 }}>
+          <small style={{ color: MUTED, fontSize: 11 }}>Next scheduled backup</small>
+          <div style={{ color: TEXT, fontSize: 14, fontWeight: 700, marginTop: 9 }}>
+            {nextScheduledRun
+              ? formatInTimezone(
+                  nextScheduledRun.nextRunAt,
+                  nextScheduledRun.timezone
+                )
+              : "Not scheduled"}
+          </div>
+          {nextScheduledRun && (
+            <small style={{ color: MUTED, fontSize: 11 }}>
+              {nextScheduledRun.timezone}
+            </small>
+          )}
+        </div>
+
+        <div style={{ padding: 14, border: `1px solid ${BORDER}`, borderRadius: 10 }}>
+          <small style={{ color: MUTED, fontSize: 11 }}>Cloud backups</small>
+          <div style={{ color: TEXT, fontSize: 23, fontWeight: 800, marginTop: 5 }}>
+            {cloudBackupsLoading ? "—" : cloudBackups.length}
+          </div>
+          <small style={{ color: MUTED, fontSize: 11 }}>
+            {cloudBackupsLoading ? "Loading stored copies" : "Available cloud copies"}
+          </small>
+        </div>
+      </section>
+
+      <h4 style={{ color: TEXT, fontSize: 15, margin: "0 0 12px" }}>
+        Automatic Backups
+      </h4>
 
       {notice && (
         <p
@@ -1006,7 +1067,7 @@ export default function BackupManagementPanel() {
               id="cloud-backups-heading"
               style={{ color: TEXT, fontSize: 15, margin: 0 }}
             >
-              Cloud backups
+              Cloud Backups & Recovery
             </h4>
             <p style={{ color: MUTED, fontSize: 12, margin: "5px 0 0" }}>
               Review encrypted backups stored off-site and validate that
